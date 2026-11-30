@@ -100,4 +100,13 @@ describe('vite build with readableConfig', () => {
             expect.not.objectContaining({ extra: true })
         ]);
     });
+
+    it('decodes a query against its type, numbers as numbers, repeats as lists, and nothing the type does not name', async () => {
+        const decoded = await fetch(`${base}/notes/search?limit=2&title=built&tag=a&tag=b&extra=x`);
+        const refused = await fetch(`${base}/notes/search?limit=zero`);
+
+        expect(await decoded.json()).toEqual({ data: { query: { limit: 2, title: 'built', tag: ['a', 'b'] }, limit: 'number' } });
+        expect(refused.status).toBe(400);
+        expect(await refused.json()).toMatchObject({ error: 'Request::ValidationFailed', errors: { limit: expect.any(String) } });
+    });
 });

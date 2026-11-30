@@ -1,5 +1,6 @@
 import typia from '@typia/unplugin/vite';
 import { autoValidateBody } from '../http/auto-validate-body';
+import { autoValidateQuery } from '../http/auto-validate-query';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ViteUserConfig, mergeConfig } from 'vitest/config';
@@ -10,6 +11,7 @@ export const readableConfig = (overrides: ViteUserConfig = {}, root = process.cw
     return mergeConfig<ViteUserConfig, ViteUserConfig>({
         plugins: [
             autoValidateBody(),
+            autoValidateQuery(),
             typia({ tsconfig: join(root, 'tsconfig.json'), cache: true })
         ],
         resolve: {

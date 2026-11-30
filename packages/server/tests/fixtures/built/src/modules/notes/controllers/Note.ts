@@ -1,7 +1,7 @@
 import BaseController, { Route, Status } from '@pollium/readable/http/Controller';
-import { Body } from '@pollium/readable/http/params';
+import { Body, Query } from '@pollium/readable/http/params';
 import Note from '../models/Note';
-import { CreateNoteInput } from '../contracts/note';
+import { CreateNoteInput, NoteSearch } from '../contracts/note';
 
 export default class NoteController extends BaseController{
     @Route('/', 'POST')
@@ -13,5 +13,10 @@ export default class NoteController extends BaseController{
     @Route('/')
     list(){
         return Note.find({ order: { createdAt: 'ASC' } });
+    }
+
+    @Route('/search')
+    search(@Query() query: NoteSearch){
+        return { query, limit: typeof query.limit };
     }
 }
