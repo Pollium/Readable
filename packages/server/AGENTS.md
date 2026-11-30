@@ -297,12 +297,16 @@ declare global{
 
 eventBus.emit('note.created', { noteId });
 
-@DefineEventGroup('notes')
+@DefineEventGroup('note')
 export default class NoteEvents{
-    @Event('note.created')
+    @Event('created')
     created({ noteId }: { noteId: string }){ ... }
 }
 ```
+
+A handler hears `<group>.<event>`: `@DefineEventGroup('note')` with `@Event('created')` hears
+`note.created`. So a group is named after the domain whose events it hears, and a module that reacts to
+another domain's events has one group per domain it hears, in its own `events/` folder.
 
 Every instance of the app hears every event, and every `broadcast.subscribe(channel, handler)` hears every
 `broadcast.publish(channel, payload)`, through one transport:
