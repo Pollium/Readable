@@ -12,7 +12,9 @@ export const readableConfig = (overrides: ViteUserConfig = {}, root = process.cw
         plugins: [
             autoValidateBody(),
             autoValidateQuery(),
-            typia({ tsconfig: join(root, 'tsconfig.json'), cache: true })
+            // No cache: it is keyed by each file's own text, so a controller whose contract type changed
+            // kept the validator of the old type.
+            typia({ tsconfig: join(root, 'tsconfig.json'), cache: false })
         ],
         resolve: {
             alias: {
