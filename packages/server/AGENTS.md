@@ -177,6 +177,10 @@ export default class NoteController extends AuthenticatedController{
 `@Body()` is validated only in `src/modules/*/controllers/*.ts`, and only written as `@Body() name: Type`
 with a named type: the Vite plugin rewrites exactly that shape into a typia validator.
 
+`get<Output, Query>` and `del<Output, Query>` declare a query, and so do `post`, `put` and `patch` as
+their third type, for a write that takes options in its url (`?dryRun=true`). The web then checks the
+query a call sends; an endpoint that declares none takes any object. `QueryOf<E>` names it.
+
 An upload over `maxBytes` (or the plugin's `limits.fileSize`) stops being read and is `413
 Request::FileTooLarge`; one outside `accept` (`'image/*'`, `'image/png'` or a list) is `400
 Request::ValidationFailed` with the field's error; no file for the field is `400 Request::FileMissing`.
