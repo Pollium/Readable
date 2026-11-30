@@ -2,9 +2,10 @@ import { updateData } from '../lib/query/data';
 import { useMutation } from '../lib/query/useMutation';
 import { usePages } from '../lib/query/usePages';
 import { fakeApi, Sent } from './support/fake-api';
-import { Note, noteRoutes } from './support/notes';
+import { Note, NoteColumns, noteRoutes } from './support/notes';
+import { PageMeta } from '@pollium/readable-contracts/http';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 const note = (id: number): Note => ({ id: `n${id}`, title: `note ${id}` });
 
@@ -229,6 +230,34 @@ describe('usePages', () => {
             // @ts-expect-error a list of notes is not a page
             usePages(noteRoutes.list, { path });
             return notes;
+        };
+
+        expect(typed).toBeTypeOf('function');
+    });
+
+    it('gives the meta of the last page it loaded, the one total and hasMore come from', async () => {
+        const api = fakeApi();
+        let columns = ['title'];
+        api.on('GET', '/notebooks/nb1/feed', ({ url }) => {
+            const offset = Number(url.searchParams.get('offset'));
+            const answer = { body: { data: [note(offset + 1)], meta: { total: 3, limit: 1, offset, columns } } };
+            columns = ['title', 'created'];
+            return answer;
+        });
+
+        const { result } = renderHook(() => usePages(noteRoutes.sortedFeed, { path, query: { sort: 'title' } }, { limit: 1 }));
+
+        expect(result.current.meta).toBeNull();
+        await waitFor(() => expect(result.current.meta).toEqual({ total: 3, limit: 1, offset: 0, columns: ['title'] }));
+        act(() => result.current.loadMore());
+        await waitFor(() => expect(result.current.meta).toEqual({ total: 3, limit: 1, offset: 1, columns: ['title', 'created'] }));
+        expect(api.sent[1].url.search).toBe('?limit=1&offset=1&sort=title');
+    });
+
+    it('types the meta with what the endpoint adds to it', () => {
+        const typed = () => {
+            expectTypeOf(usePages(noteRoutes.sortedFeed, { path }).meta).toEqualTypeOf<PageMeta<NoteColumns> | null>();
+            expectTypeOf(usePages(noteRoutes.feed, { path }).meta).toEqualTypeOf<PageMeta | null>();
         };
 
         expect(typed).toBeTypeOf('function');

@@ -1,8 +1,9 @@
+import { Target } from '../http/call';
 import { useSession } from '../session/session';
 import { cache, Retry } from './cache';
 import { dataOf, gateOf, queryOf } from './gate';
 import { poll } from './poll';
-import { filled, isReady, keyOf, QueryTarget, sourceOf } from './source';
+import { argsOf, filled, GivenArg, isReady, keyOf, Pending, QueryTarget, sourceOf, TargetArgs } from './source';
 import { Endpoint } from '@pollium/readable-contracts/routing';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
@@ -30,19 +31,21 @@ export interface QueryOptions<O, T>{
     retry?: Retry;
 }
 
-export type Pending = false | null | undefined | '' | 0;
-
 export interface FetchOptions{
     staleMs?: number;
     retry?: Retry;
 }
 
 export { keyOf };
-export type { QueryTarget };
+export type { GivenArg, Pending, QueryTarget, TargetArgs };
 
 const unsubscribed = () => undefined;
 
-export const prefetch = async <I, O>(endpoint: Endpoint<I, O>, given: QueryTarget<I> = {} as QueryTarget<I>): Promise<O | null> => {
+export const prefetch = async <I, O, Q extends object = object>(
+    endpoint: Endpoint<I, O, Q>,
+    ...args: GivenArg<QueryTarget<I, Q>, Q>
+): Promise<O | null> => {
+    const [given = {}] = argsOf<Target, never>(args);
     const target = filled(given);
     if(!isReady(endpoint, target)) return null;
 
@@ -56,11 +59,11 @@ export const prefetch = async <I, O>(endpoint: Endpoint<I, O>, given: QueryTarge
 
 // Like prefetch it answers what it read, but it throws what the api refused, or a missing path param,
 // where prefetch answers null.
-export const fetchQuery = async <I, O>(
-    endpoint: Endpoint<I, O>,
-    given: QueryTarget<I> = {} as QueryTarget<I>,
-    { staleMs = 30_000, retry }: FetchOptions = {}
+export const fetchQuery = async <I, O, Q extends object = object>(
+    endpoint: Endpoint<I, O, Q>,
+    ...args: TargetArgs<QueryTarget<I, Q>, Q, FetchOptions>
 ): Promise<O> => {
+    const [given = {}, { staleMs = 30_000, retry } = {}] = argsOf<Target, FetchOptions>(args);
     const target = filled(given);
     const key = keyOf(endpoint, target);
     cache.ensure(key, sourceOf(endpoint, target));
@@ -72,11 +75,12 @@ export const fetchQuery = async <I, O>(
     return after.data as O;
 };
 
-export const useQuery = <I, O, T = O>(
-    endpoint: Endpoint<I, O>,
-    given: QueryTarget<I> | Pending = {} as QueryTarget<I>,
-    { select, enabled = true, fresh = false, dependsOn, staleMs = 30_000, keepMs, pollMs = false, retry }: QueryOptions<O, T> = {}
+export const useQuery = <I, O, T = O, Q extends object = object>(
+    endpoint: Endpoint<I, O, Q>,
+    ...args: TargetArgs<QueryTarget<I, Q> | Pending, Q, QueryOptions<O, T>>
 ): Query<T, O> => {
+    const [given = {}, options = {}] = argsOf<Target | Pending, QueryOptions<O, T>>(args);
+    const { select, enabled = true, fresh = false, dependsOn, staleMs = 30_000, keepMs, pollMs = false, retry } = options;
     const target = given && filled(given);
     const gate = gateOf(dependsOn, enabled);
     const ready = gate.open && Boolean(target) && isReady(endpoint, target || {});

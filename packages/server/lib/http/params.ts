@@ -16,6 +16,7 @@ export interface UploadedFile{
 
 export type ParamResolver = (req: FastifyRequest, reply?: FastifyReply) => unknown;
 export type BodyValidator<T> = (input: unknown) => IValidation<T>;
+export type QueryValidator<T> = (search: URLSearchParams) => IValidation<T>;
 
 export interface ParamBinding{
     handlerName: string | symbol;
@@ -149,8 +150,7 @@ const messageFor = ({ expected, value }: IValidation.IError): string => {
 const fieldKeyOf = (path: string): string =>
     path === '$input' ? 'body' : path.replace(/^\$input\./, '').split(/[.[]/)[0];
 
-export const parseBody = <T>(validate: BodyValidator<T>, body: unknown): T => {
-    const result = validate(body);
+const validated = <T>(result: IValidation<T>): T => {
     if(result.success) return result.data;
 
     const errors: Record<string, string> = {};
@@ -159,6 +159,15 @@ export const parseBody = <T>(validate: BodyValidator<T>, body: unknown): T => {
         if(!(key in errors)) errors[key] = messageFor(error);
     }
     throw new ValidationError(errors);
+};
+
+export const parseBody = <T>(validate: BodyValidator<T>, body: unknown): T => validated(validate(body));
+
+export const parseQuery = <T>(validate: QueryValidator<T>, search: URLSearchParams): T => validated(validate(search));
+
+const searchOf = (url: string): URLSearchParams => {
+    const at = url.indexOf('?');
+    return new URLSearchParams(at === -1 ? '' : url.slice(at + 1));
 };
 
 // A route that takes its body as a stream hands it over unread; the validator the Vite plugin
@@ -188,8 +197,12 @@ export const Ip = (): ParameterDecorator => createParamDecorator((req) => req.ip
 
 export const UserAgent = (): ParameterDecorator => createParamDecorator((req) => req.headers['user-agent']);
 
-export const Query = (name?: string): ParameterDecorator =>
-    createParamDecorator((req) => name === undefined ? req.query : (req.query as Record<string, string>)[name]);
+// The validator the Vite plugin writes reads the query from the url, as it was sent.
+export const Query = <T>(name?: string | QueryValidator<T>): ParameterDecorator =>
+    createParamDecorator((req) => {
+        if(typeof name === 'function') return parseQuery(name, searchOf(req.url));
+        return name === undefined ? req.query : (req.query as Record<string, string>)[name];
+    });
 
 export const IdQuery = (name: string): ParameterDecorator =>
     createParamDecorator((req) => parseId((req.query as Record<string, string>)[name]));

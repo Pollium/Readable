@@ -3,7 +3,7 @@ import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import BaseGateway, { closeGateways, websocketOptions } from '../gateway/Gateway';
 import BaseQueue from '../queues/BaseQueue';
-import { ValidationError, RateLimitError, ConfigError } from './errors';
+import { ValidationError, RateLimitError, ConfigError, RequestProtocolError } from './errors';
 import { answerOf } from './error-answers';
 import { ApiError } from '@pollium/readable-contracts/http';
 import { LogLevel, logger } from './logger';
@@ -100,6 +100,9 @@ export default class Application{
         await this.#openDatabase(discovered.entities);
 
         this.#registerErrorHandler();
+        this.#app.setNotFoundHandler(() => {
+            throw RequestProtocolError.NotFound();
+        });
         this.#registerRequestLogging();
         await this.#mountControllers(discovered.controllers);
         this.#app.get('/health', async () => ({ status: 'ok' }));

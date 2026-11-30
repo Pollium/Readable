@@ -164,7 +164,8 @@ export default class NoteController extends AuthenticatedController{
 |---|---|
 | `@Body()` | the body, validated and pruned against its type; a bad body is `400 Request::ValidationFailed` |
 | `@IdParam('id')`, `@IdQuery('id')`, `@OptionalIdQuery('id')` | a UUID, lowercased, or what `ids` accepts, as written; anything else is `400 Request::InvalidId` |
-| `@Param('name')`, `@Query('name')`, `@Query()` | one value, or the whole query |
+| `@Param('name')`, `@Query('name')` | one value, as sent |
+| `@Query()` | the whole query; written `@Query() query: Type` with a named type, decoded and validated against it, a bad query is `400 Request::ValidationFailed` |
 | `@Header('If-None-Match')`, `@Ip()`, `@UserAgent()` | one request header (any case, first value), the client address after `trustProxy`, the agent |
 | `@Pagination({ defaultLimit, maxLimit })` | `{ limit, offset }`, 50 and 100 by default; `?page=` (from 1) is turned into the offset, and beside `offset` it is `400 Request::InvalidPagination` |
 | `@UploadedFile({ field, maxBytes, accept })` | `{ filename, buffer, field, mimetype }`, the file of `field` (the first file when none is named), when the app registers `@fastify/multipart` |
@@ -176,6 +177,27 @@ export default class NoteController extends AuthenticatedController{
 
 `@Body()` is validated only in `src/modules/*/controllers/*.ts`, and only written as `@Body() name: Type`
 with a named type: the Vite plugin rewrites exactly that shape into a typia validator.
+
+`@Query() query: Type` is rewritten the same way, into typia's query decoder: `?limit=5` is the number
+`5`, `?tag=a&tag=b` fills `tag: string[]`, and only the keys `Type` names reach the handler. `Type` holds
+only primitives and lists of them. A generic or inline type, such as `Record<string, string>`, is the
+raw query as Fastify parsed it, every value a string. The endpoint declares the same type, so the web
+sends what the handler reads:
+
+```ts
+export interface NoteFilter{
+    status?: 'open' | 'archived';
+    limit?: number & tags.Type<'uint32'>;
+}
+
+export const noteRoutes = {
+    list: get<Note[], NoteFilter>('/notes')
+};
+```
+
+`get<Output, Query>` and `del<Output, Query>` declare a query, and so do `post`, `put` and `patch` as
+their third type, for a write that takes options in its url (`?dryRun=true`). The web then checks the
+query a call sends; an endpoint that declares none takes any object. `QueryOf<E>` names it.
 
 An upload over `maxBytes` (or the plugin's `limits.fileSize`) stops being read and is `413
 Request::FileTooLarge`; one outside `accept` (`'image/*'`, `'image/png'` or a list) is `400
@@ -238,6 +260,10 @@ answers `Note::Locked:x`. An error that is not one goes, in order, through:
 3. a request Fastify or a plugin could not read: `400 Request::Malformed` (bad JSON), `413
    Request::BodyTooLarge` (over the body limit), `415 Request::UnsupportedMediaType` (no parser for the type).
 
+A request no route answers is `404 { error: 'Request::NotFound' }`. Readable sets the app's not-found
+handler, so a plugin that serves a fallback (a web app's `index.html`, say) registers its own under a
+prefix, in an encapsulated plugin.
+
 Anything still left is logged and answered `500 { error: 'Server::Internal' }`, without its text. The web
 keys its copy by `ErrorCode<typeof NoteErrors>`. Readable's own tables (`AuthErrors`, `RequestErrors`,
 `RateLimitErrors`, `GatewayErrors`, `ServerErrors`, and `DatabaseErrors` and `RequestProtocolErrors`, which
@@ -297,12 +323,16 @@ declare global{
 
 eventBus.emit('note.created', { noteId });
 
-@DefineEventGroup('notes')
+@DefineEventGroup('note')
 export default class NoteEvents{
-    @Event('note.created')
+    @Event('created')
     created({ noteId }: { noteId: string }){ ... }
 }
 ```
+
+A handler hears `<group>.<event>`: `@DefineEventGroup('note')` with `@Event('created')` hears
+`note.created`. So a group is named after the domain whose events it hears, and a module that reacts to
+another domain's events has one group per domain it hears, in its own `events/` folder.
 
 Every instance of the app hears every event, and every `broadcast.subscribe(channel, handler)` hears every
 `broadcast.publish(channel, payload)`, through one transport:

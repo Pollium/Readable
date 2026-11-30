@@ -73,6 +73,7 @@ export type RequestErrorCode = ErrorCode<typeof RequestErrors>;
 export const RequestProtocolErrors = {
     domain: 'Request',
     causes: {
+        NotFound: 404,
         Malformed: 400,
         BodyTooLarge: 413,
         UnsupportedMediaType: 415

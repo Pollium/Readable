@@ -17,6 +17,25 @@ export interface RenameNoteInput{
     title: string & tags.MinLength<3> & tags.MaxLength<20>;
 }
 
+export interface NoteFilter{
+    status?: 'open' | 'archived';
+    minScore?: number;
+}
+
+export interface MemberQuery{
+    role: 'owner' | 'member';
+}
+
+export interface NoteColumns{
+    columns: string[];
+}
+
+export interface FeedQuery{
+    sort?: 'title' | 'created';
+    limit?: number;
+    offset?: number;
+}
+
 export const noteRoutes = {
     list: get<Note[]>('/notebooks/:notebookId/notes'),
     get: get<Note>('/notebooks/:notebookId/notes/:noteId'),
@@ -33,7 +52,12 @@ export const noteRoutes = {
     cluster: get<{ status: 'waiting' | 'ready' }>('/cluster'),
     feed: get<PageOf<Note>>('/notebooks/:notebookId/feed'),
     post: post<CreateNoteInput, Note>('/notebooks/:notebookId/feed'),
-    removeMember: del('/teams/:teamId/members/:memberId')
+    removeMember: del('/teams/:teamId/members/:memberId'),
+    filtered: get<Note[], NoteFilter>('/notebooks/:notebookId/filtered'),
+    byRole: get<{ id: string }[], MemberQuery>('/teams/:teamId/members'),
+    sortedFeed: get<PageOf<Note, NoteColumns>, FeedQuery>('/notebooks/:notebookId/feed'),
+    purge: del<void, { force?: boolean }>('/notebooks/:notebookId/notes/:noteId'),
+    importNotes: post<CreateNoteInput[], Note[], { dryRun: boolean }>('/notebooks/:notebookId/import')
 };
 
 export const NoteErrors = defineErrors({

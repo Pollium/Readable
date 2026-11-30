@@ -1,5 +1,6 @@
 import typia from '@typia/unplugin/vite';
 import { autoValidateBody } from '../http/auto-validate-body';
+import { autoValidateQuery } from '../http/auto-validate-query';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ViteUserConfig, mergeConfig } from 'vitest/config';
@@ -10,7 +11,10 @@ export const readableConfig = (overrides: ViteUserConfig = {}, root = process.cw
     return mergeConfig<ViteUserConfig, ViteUserConfig>({
         plugins: [
             autoValidateBody(),
-            typia({ tsconfig: join(root, 'tsconfig.json'), cache: true })
+            autoValidateQuery(),
+            // No cache: it is keyed by each file's own text, so a controller whose contract type changed
+            // kept the validator of the old type.
+            typia({ tsconfig: join(root, 'tsconfig.json'), cache: false })
         ],
         resolve: {
             alias: {

@@ -23,10 +23,10 @@ const pluginNames = (config: ReturnType<typeof readableConfig>) =>
     (config.plugins ?? []).flat().map((plugin) => (plugin as { name: string }).name);
 
 describe('readableConfig', () => {
-    it('gives an app the body validation, typia, and aliases into its src and tests', () => {
+    it('gives an app the body and query validation, typia, and aliases into its src and tests', () => {
         const config = readableConfig({}, root);
 
-        expect(pluginNames(config)).toEqual(['readable:auto-validate-body', 'unplugin-typia']);
+        expect(pluginNames(config)).toEqual(['readable:auto-validate-body', 'readable:auto-validate-query', 'unplugin-typia']);
         expect(config.resolve?.alias).toEqual({ '@': join(root, 'src'), '@tests': join(root, 'tests') });
     });
 

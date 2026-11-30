@@ -100,4 +100,28 @@ describe('vite build with readableConfig', () => {
             expect.not.objectContaining({ extra: true })
         ]);
     });
+
+    it('decodes a query against its type, numbers as numbers, repeats as lists, and nothing the type does not name', async () => {
+        const decoded = await fetch(`${base}/notes/search?limit=2&title=built&tag=a&tag=b&extra=x`);
+        const refused = await fetch(`${base}/notes/search?limit=zero`);
+
+        expect(await decoded.json()).toEqual({ data: { query: { limit: 2, title: 'built', tag: ['a', 'b'] }, limit: 'number' } });
+        expect(refused.status).toBe(400);
+        expect(await refused.json()).toMatchObject({ error: 'Request::ValidationFailed', errors: { limit: expect.any(String) } });
+    });
+
+    // Runs last: it builds dist again.
+    it('builds a validator from the contract as it is now, though the controller did not change', async () => {
+        const contract = join(fixture, 'src/modules/notes/contracts/note.ts');
+        const original = await readFile(contract, 'utf8');
+
+        try{
+            await writeFile(contract, original.replace('    tags: string[];\n}', '    tags: string[];\n    rebuiltMarker: string;\n}'));
+            await build({ ...readableConfig({ root: fixture, logLevel: 'silent' }, fixture), configFile: false });
+
+            expect(await bundled()).toContain('rebuiltMarker');
+        }finally{
+            await writeFile(contract, original);
+        }
+    }, 120_000);
 });

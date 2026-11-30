@@ -20,8 +20,8 @@ export interface MutationOptions<O, I = never>{
     optimistic?: (input: I, call: MutationCall) => Rollback | void;
 }
 
-export interface Mutation<I, O>{
-    run: (...args: ArgsOf<I>) => Promise<O>;
+export interface Mutation<I, O, Q extends object = object>{
+    run: (...args: ArgsOf<I, 'json', Q>) => Promise<O>;
     loading: boolean;
     error: Error | undefined;
     reset: () => void;
@@ -54,10 +54,10 @@ export const refreshAfter = (
     return cache.refresh((path, entryBase) => (entryBase === base && onBranch(path)) || patterns.some((pattern) => pattern.test(path)));
 };
 
-export const useMutation = <I, O>(
-    endpoint: Endpoint<I, O>,
+export const useMutation = <I, O, Q extends object = object>(
+    endpoint: Endpoint<I, O, Q>,
     { base, path, invalidates, onSuccess, optimistic }: MutationOptions<O, I> = {}
-): Mutation<I, O> => {
+): Mutation<I, O, Q> => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<Error | undefined>(undefined);
 
@@ -79,7 +79,7 @@ export const useMutation = <I, O>(
         }
     };
 
-    const run = async (...[args]: ArgsOf<I>): Promise<O> => {
+    const run = async (...[args]: ArgsOf<I, 'json', Q>): Promise<O> => {
         const merged: CallArgs<unknown> = { base, ...args, path: { ...path, ...args?.path } };
         setLoading(true);
         setError(undefined);
