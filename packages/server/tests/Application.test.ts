@@ -106,6 +106,13 @@ describe('Application answering a request it cannot read', () => {
         expect(res.json()).toEqual({ error: 'Request::UnsupportedMediaType' });
     });
 
+    it('answers a route nothing serves with 404 and a code', async () => {
+        const res = await app.inject({ method: 'GET', url: '/nowhere' });
+
+        expect(res.statusCode).toBe(404);
+        expect(res.json()).toEqual({ error: 'Request::NotFound' });
+    });
+
     it('still reads a body it can', async () => {
         expect((await post('{"title":"a"}')).json()).toEqual({ title: 'a' });
     });

@@ -238,6 +238,10 @@ answers `Note::Locked:x`. An error that is not one goes, in order, through:
 3. a request Fastify or a plugin could not read: `400 Request::Malformed` (bad JSON), `413
    Request::BodyTooLarge` (over the body limit), `415 Request::UnsupportedMediaType` (no parser for the type).
 
+A request no route answers is `404 { error: 'Request::NotFound' }`. Readable sets the app's not-found
+handler, so a plugin that serves a fallback (a web app's `index.html`, say) registers its own under a
+prefix, in an encapsulated plugin.
+
 Anything still left is logged and answered `500 { error: 'Server::Internal' }`, without its text. The web
 keys its copy by `ErrorCode<typeof NoteErrors>`. Readable's own tables (`AuthErrors`, `RequestErrors`,
 `RateLimitErrors`, `GatewayErrors`, `ServerErrors`, and `DatabaseErrors` and `RequestProtocolErrors`, which
