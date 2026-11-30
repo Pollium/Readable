@@ -211,8 +211,11 @@ const issues = usePages(issueRoutes.list, { path: { projectId }, query: { status
 
 - `usePages` reads an endpoint that answers `{ items, meta }`, asking `limit` (50 by default) at a time
   with `limit` and `offset`. It answers `items` of every loaded page, `data` (the same, `null` until the
-  first page lands, so `QueryState` takes it), `total`, `hasMore`, `loadMore`, `loading` (the first
-  page), `loadingMore`, `fetching`, `error`, `reload` (every loaded page) and `set`.
+  first page lands, so `QueryState` takes it), `total`, `meta`, `hasMore`, `loadMore`, `loading` (the
+  first page), `loadingMore`, `fetching`, `error`, `reload` (every loaded page) and `set`.
+- `meta` is the meta of the last page loaded, the one `total` and `hasMore` come from, so it is the
+  api's latest word; `null` until the first page lands. An endpoint answering `PageOf<Issue, { columns:
+  Column[] }>` types it `PageMeta<{ columns: Column[] }>`, so `issues.meta?.columns` is typed.
 - A typed query leaves out `limit` and `offset`, which `usePages` sets.
 - The next page starts where the api said the first one ends, its `meta.limit`, so a limit the api
   lowered skips nothing.

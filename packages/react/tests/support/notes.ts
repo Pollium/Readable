@@ -26,6 +26,10 @@ export interface MemberQuery{
     role: 'owner' | 'member';
 }
 
+export interface NoteColumns{
+    columns: string[];
+}
+
 export interface FeedQuery{
     sort?: 'title' | 'created';
     limit?: number;
@@ -51,7 +55,7 @@ export const noteRoutes = {
     removeMember: del('/teams/:teamId/members/:memberId'),
     filtered: get<Note[], NoteFilter>('/notebooks/:notebookId/filtered'),
     byRole: get<{ id: string }[], MemberQuery>('/teams/:teamId/members'),
-    sortedFeed: get<PageOf<Note>, FeedQuery>('/notebooks/:notebookId/feed'),
+    sortedFeed: get<PageOf<Note, NoteColumns>, FeedQuery>('/notebooks/:notebookId/feed'),
     purge: del<void, { force?: boolean }>('/notebooks/:notebookId/notes/:noteId'),
     importNotes: post<CreateNoteInput[], Note[], { dryRun: boolean }>('/notebooks/:notebookId/import')
 };
