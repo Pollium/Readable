@@ -192,6 +192,11 @@ const detail = useQuery(issueRoutes.get, { path: { projectId, issueId } });
   while neither has a value, and keeps each filled path's answer apart. A component renders again when
   the default changes only if it reads what the default comes from.
 - `call(endpoint, { path, query, body })` from `http/call` is the same request outside React.
+- An endpoint that declares its query, `get<Issue[], IssueFilter>(path)`, types `query` in `call`,
+  `useQuery`, `useQueries`, `fetchQuery`, `prefetch`, `usePages` and a mutation's `run`: its keys and
+  values are checked, and it must be given when `IssueFilter` has a required key (so must the target, as
+  in `useQuery(endpoint, { query })`; a falsy target still waits). An endpoint that declares none takes
+  any object, as before. `QueryOf<E>` from `@pollium/readable-contracts/routing` names it.
 
 ## Lists in pages
 
@@ -208,6 +213,7 @@ const issues = usePages(issueRoutes.list, { path: { projectId }, query: { status
   with `limit` and `offset`. It answers `items` of every loaded page, `data` (the same, `null` until the
   first page lands, so `QueryState` takes it), `total`, `hasMore`, `loadMore`, `loading` (the first
   page), `loadingMore`, `fetching`, `error`, `reload` (every loaded page) and `set`.
+- A typed query leaves out `limit` and `offset`, which `usePages` sets.
 - The next page starts where the api said the first one ends, its `meta.limit`, so a limit the api
   lowered skips nothing.
 - Each page is an ordinary answer, at its own `limit` and `offset`: a mutation on its branch refreshes

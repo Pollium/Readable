@@ -12,9 +12,9 @@ const same = (a: readonly Snapshot[], b: readonly Snapshot[]): boolean =>
     a.length === b.length && a.every((snapshot, index) => snapshot === b[index]);
 
 // One query per target, read with one subscription; each target waits on its own.
-export const useQueries = <I, O, T = O>(
-    endpoint: Endpoint<I, O>,
-    targets: readonly (QueryTarget<I> | Pending)[],
+export const useQueries = <I, O, T = O, Q extends object = object>(
+    endpoint: Endpoint<I, O, Q>,
+    targets: readonly (QueryTarget<I, Q> | Pending)[],
     { select, enabled = true, fresh = false, dependsOn, staleMs = 30_000, keepMs, retry }: QueriesOptions<O, T> = {}
 ): Query<T, O>[] => {
     const gate = gateOf(dependsOn, enabled);

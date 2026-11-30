@@ -2,8 +2,8 @@ import { Target } from '../http/call';
 import { useSession } from '../session/session';
 import { cache, Snapshot } from './cache';
 import { dataOf, gateOf } from './gate';
-import { filled, isReady, keyOf, QueryTarget, sourceOf } from './source';
-import { Pending, QueryOptions } from './useQuery';
+import { argsOf, filled, isReady, keyOf, Pending, QueryTarget, sourceOf, TargetArgs } from './source';
+import { QueryOptions } from './useQuery';
 import { PageOf } from '@pollium/readable-contracts/http';
 import { Endpoint } from '@pollium/readable-contracts/routing';
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
@@ -27,6 +27,9 @@ export interface PagesOptions extends Omit<QueryOptions<unknown, unknown>, 'sele
 }
 
 export type ItemOf<O> = O extends PageOf<infer T> ? T : never;
+
+// usePages gives limit and offset itself. A query an endpoint does not declare stays any object.
+export type PagedQuery<Q extends object> = [keyof Q] extends [never] ? object : Omit<Q, 'limit' | 'offset'>;
 
 type Listener = () => void;
 
@@ -86,12 +89,13 @@ const progressOf = <T,>(snapshots: readonly Snapshot[], stride: number) => {
 };
 
 // The next page starts where the api said the first one ends, so a limit it lowered skips nothing.
-export const usePages = <I, O extends PageOf<unknown>>(
-    endpoint: Endpoint<I, O>,
-    given: QueryTarget<I> | Pending = {} as QueryTarget<I>,
-    { limit = 50, enabled = true, fresh = false, dependsOn, staleMs = 30_000, keepMs, retry }: PagesOptions = {}
+export const usePages = <I, O extends PageOf<unknown>, Q extends object = object>(
+    endpoint: Endpoint<I, O, Q>,
+    ...args: TargetArgs<QueryTarget<I, PagedQuery<Q>> | Pending, PagedQuery<Q>, PagesOptions>
 ): Pages<ItemOf<O>> => {
     type T = ItemOf<O>;
+    const [given = {}, options = {}] = argsOf<Target | Pending, PagesOptions>(args);
+    const { limit = 50, enabled = true, fresh = false, dependsOn, staleMs = 30_000, keepMs, retry } = options;
     const target = given && filled(given);
     const gate = gateOf(dependsOn, enabled);
     const ready = gate.open && Boolean(target) && isReady(endpoint, target || {});

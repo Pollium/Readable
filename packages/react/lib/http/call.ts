@@ -15,6 +15,11 @@ export interface Target{
     headers?: Readonly<Record<string, string>>;
 }
 
+// A query with a required key must be given; one an endpoint does not declare is any object.
+export type QueryArg<Q extends object> = {} extends Q ? { query?: Q } : { query: Q };
+
+export type TargetOf<Q extends object = object> = Omit<Target, 'query'> & QueryArg<Q>;
+
 export type Body<I> = [I] extends [never]
     ? { body?: FormData }
     : undefined extends I ? { body?: I | FormData } : { body: I | FormData };
@@ -40,7 +45,7 @@ interface EncodedBody{
     contentType: string;
 }
 
-export type CallArgs<I, A extends AnswerKind = 'json'> = Target & (SentBody<I> | EncodedBody) & {
+export type CallArgs<I, A extends AnswerKind = 'json', Q extends object = object> = TargetOf<Q> & (SentBody<I> | EncodedBody) & {
     contentType?: string;
     signal?: AbortSignal;
     keepalive?: boolean;
@@ -49,9 +54,12 @@ export type CallArgs<I, A extends AnswerKind = 'json'> = Target & (SentBody<I> |
     as?: A;
 };
 
-export type ArgsOf<I, A extends AnswerKind = 'json'> = [I] extends [never]
-    ? [args?: CallArgs<I, A>]
-    : undefined extends I ? [args?: CallArgs<I, A>] : [args: CallArgs<I, A>];
+type BodyOptional<I> = [I] extends [never] ? true : undefined extends I ? true : false;
+
+export type ArgsOf<I, A extends AnswerKind = 'json', Q extends object = object> =
+    BodyOptional<I> extends true
+        ? {} extends Q ? [args?: CallArgs<I, A, Q>] : [args: CallArgs<I, A, Q>]
+        : [args: CallArgs<I, A, Q>];
 
 const CallErrors = defineErrors({
     domain: 'Call',
@@ -186,5 +194,8 @@ export const request = async (endpoint: Pick<Endpoint, 'method' | 'path'>, args:
     throw refusal(response.status, response.statusText, await payloadOf(response), token);
 };
 
-export const call = <I, O, const A extends AnswerKind = 'json'>(endpoint: Endpoint<I, O>, ...[args]: ArgsOf<I, A>): Promise<AnswerOf<A, O>> =>
+export const call = <I, O, const A extends AnswerKind = 'json', Q extends object = object>(
+    endpoint: Endpoint<I, O, Q>,
+    ...[args]: ArgsOf<I, A, Q>
+): Promise<AnswerOf<A, O>> =>
     request(endpoint, args as CallArgs<unknown, AnswerKind>) as Promise<AnswerOf<A, O>>;

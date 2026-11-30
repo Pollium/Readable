@@ -1,8 +1,18 @@
-import { Body, filledPath, isComplete, pathOf, request, searchOf, Target } from '../http/call';
+import { Body, filledPath, isComplete, pathOf, request, searchOf, Target, TargetOf } from '../http/call';
 import { Source } from './cache';
 import { Endpoint } from '@pollium/readable-contracts/routing';
 
-export type QueryTarget<I> = Target & Body<I>;
+export type QueryTarget<I, Q extends object = object> = TargetOf<Q> & Body<I>;
+
+// The target may be left out only when its query has no required key.
+export type GivenArg<Given, Q extends object> = {} extends Q ? [given?: Given] : [given: Given];
+
+export type TargetArgs<Given, Q extends object, Options> = [...GivenArg<Given, Q>, options?: Options];
+
+export type Pending = false | null | undefined | '' | 0;
+
+// What a query requires is checked where it is called; inside, the arguments read the same for any query.
+export const argsOf = <Given, Options>(args: readonly unknown[]) => args as [given?: Given, options?: Options];
 
 const headersKey = (headers: Target['headers']): string => headers === undefined
     ? ''
