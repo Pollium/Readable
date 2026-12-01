@@ -84,6 +84,11 @@ Node checks `http.headersTimeout` against its own 5 minute `requestTimeout` when
 longer one goes with `http: { headersTimeout, requestTimeout: 0 }`. `ids`, `authenticate` and
 `signTestToken` are read by free functions, so the app being built sets them for the whole process.
 
+An `Application` built with `new Application(...)` rather than `readable()` needs no `configure()`: when
+nothing configured the process, `build()` configures `{ name, jwtSecret: null, redis: null, storage: null }`,
+with `name` from its options or `readable`. The name keys its event and relay channels, so give one.
+A `configure()` made before `build()` is kept.
+
 Every answer carries `x-trace-id`: the caller's when it is one printable token of up to 128 characters,
 a new UUID otherwise. While the request runs, `traceId()` from `app/trace` returns it and every log line
 carries it as `traceId`.

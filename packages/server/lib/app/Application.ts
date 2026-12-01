@@ -9,6 +9,7 @@ import { ApiError } from '@pollium/readable-contracts/http';
 import { LogLevel, logger } from './logger';
 import { broadcast } from '../events/Broadcast';
 import { closeTransport } from '../events/transports';
+import { configure, isConfigured } from './config';
 import { registerCompression } from './compression';
 import { eventBus, registerEventGroup } from '../events/EventBus';
 import { Discovered, MountedController } from './discovery';
@@ -28,6 +29,8 @@ export interface ApplicationLog{
 }
 
 export interface ApplicationOptions extends HttpOptions{
+    // Names the app's event and relay channels when nothing called configure(), as readable() does.
+    name?: string;
     port: number;
     corsOrigins: string[];
     publicPaths?: string[];
@@ -59,6 +62,7 @@ export default class Application{
     }
 
     async build({ queues: startQueues = true }: BuildOptions = {}): Promise<FastifyInstance>{
+        if(!isConfigured()) configure({ name: this.#options.name ?? 'readable', jwtSecret: null, redis: null, storage: null });
         applyHttpOptions(this.#options);
         logger.configure({
             level: this.#options.log.level as LogLevel,
