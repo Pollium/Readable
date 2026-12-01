@@ -298,3 +298,25 @@ describe('useMutation', () => {
         expect(typed).toBeTypeOf('function');
     });
 });
+
+describe('useMutation between renders', () => {
+    it('keeps run, reset and itself the same, and runs with the options of the last render', async () => {
+        const api = seeded();
+        api.on('POST', '/notebooks/nb1/notes', { status: 201, body: { data: note('n2') } });
+        const first = vi.fn();
+        const last = vi.fn();
+        const { result, rerender } = renderHook(({ onSuccess }) => useMutation(noteRoutes.create, { path: notebook, onSuccess }), {
+            initialProps: { onSuccess: first }
+        });
+        const before = result.current;
+
+        rerender({ onSuccess: last });
+        expect(result.current).toBe(before);
+
+        await act(() => result.current.run({ body: { title: 'n2' } }));
+        expect(result.current.run).toBe(before.run);
+        expect(result.current.reset).toBe(before.reset);
+        expect(first).not.toHaveBeenCalled();
+        expect(last).toHaveBeenCalledWith(note('n2'));
+    });
+});

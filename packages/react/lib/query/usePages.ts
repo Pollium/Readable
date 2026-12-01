@@ -175,20 +175,25 @@ export const usePages = <I, O extends PageOf<unknown>, Q extends object = object
         }));
     }, [joined, stride]);
 
-    const first = snapshots[0];
     const meta = (pages.at(-1)?.meta ?? null) as PageMeta<ExtraOf<O>> | null;
-    return {
-        data: ready && pages.length > 0 ? items : null,
-        items,
-        total: meta?.total ?? null,
-        meta,
-        loading: gate.waiting || (ready && first !== undefined && pending(first)),
-        fetching: ready && snapshots.some((snapshot) => snapshot.fetching),
-        loadingMore: snapshots.slice(1).some(pending),
-        error: gate.failed?.error ?? snapshots.find((snapshot) => snapshot.error !== undefined)?.error,
-        hasMore,
-        loadMore,
-        reload,
-        set
-    };
+    const loaded = pages.length > 0;
+    const { waiting, failed } = gate;
+    // The same object while no page in it changed.
+    return useMemo(() => {
+        const first = snapshots[0];
+        return {
+            data: ready && loaded ? items : null,
+            items,
+            total: meta?.total ?? null,
+            meta,
+            loading: waiting || (ready && first !== undefined && pending(first)),
+            fetching: ready && snapshots.some((snapshot) => snapshot.fetching),
+            loadingMore: snapshots.slice(1).some(pending),
+            error: failed?.error ?? snapshots.find((snapshot) => snapshot.error !== undefined)?.error,
+            hasMore,
+            loadMore,
+            reload,
+            set
+        };
+    }, [snapshots, ready, loaded, items, meta, waiting, failed, hasMore, loadMore, reload, set]);
 };

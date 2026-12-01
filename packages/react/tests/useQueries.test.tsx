@@ -74,3 +74,19 @@ describe('useQueries', () => {
         expect(result.current.map((query) => query.data)).toEqual([[note('nb1-n1')], []]);
     });
 });
+
+describe('useQueries between renders', () => {
+    it('hands back the same array until one of its queries changes', async () => {
+        seeded();
+        const { result, rerender } = renderHook(() => useQueries(noteRoutes.list, targets('nb1', 'nb2')));
+        await waitFor(() => expect(result.current.every((query) => query.data !== null)).toBe(true));
+        const landed = result.current;
+
+        rerender();
+        expect(result.current).toBe(landed);
+
+        act(() => landed[0].set([note('nb1-n2')]));
+        expect(result.current).not.toBe(landed);
+        expect(result.current[1]).toBe(landed[1]);
+    });
+});

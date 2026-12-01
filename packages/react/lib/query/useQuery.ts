@@ -5,7 +5,7 @@ import { dataOf, gateOf, queryOf } from './gate';
 import { poll } from './poll';
 import { argsOf, filled, GivenArg, isReady, keyOf, Pending, QueryTarget, sourceOf, TargetArgs } from './source';
 import { Endpoint } from '@pollium/readable-contracts/routing';
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 
 export interface Query<T, O = T>{
     data: T | null;
@@ -115,5 +115,7 @@ export const useQuery = <I, O, T = O, Q extends object = object>(
         if(key !== null) cache.set(key, value);
     }, [key]);
 
-    return queryOf(snapshot, ready, gate, select, reload, set);
+    // The same object while nothing it holds changed, as the snapshot is, so it can be a dependency.
+    const { waiting, failed } = gate;
+    return useMemo(() => queryOf(snapshot, ready, { open: gate.open, waiting, failed }, select, reload, set), [snapshot, ready, waiting, failed, select, reload, set]);
 };

@@ -375,3 +375,21 @@ describe('useQuery', () => {
         expect(api.calls('GET', '/notebooks/nb1/notes')[1].headers.Authorization).toBeUndefined();
     });
 });
+
+describe('useQuery between renders', () => {
+    it('hands back the same query until its answer changes', async () => {
+        const api = fakeApi();
+        api.on('GET', '/notebooks/nb1/notes', { body: { data: [note('n1')] } });
+        const { result, rerender } = renderHook(() => useQuery(noteRoutes.list, { path: { notebookId: 'nb1' } }));
+        await waitFor(() => expect(result.current.data).toEqual([note('n1')]));
+        const landed = result.current;
+
+        rerender();
+        expect(result.current).toBe(landed);
+
+        act(() => landed.set([note('n2')]));
+        expect(result.current).not.toBe(landed);
+        expect(result.current.data).toEqual([note('n2')]);
+        expect(result.current.reload).toBe(landed.reload);
+    });
+});

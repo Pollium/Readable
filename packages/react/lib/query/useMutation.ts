@@ -3,7 +3,7 @@ import { ArgsOf, CallArgs, filledPath, isComplete, pathOf, PathValues, request }
 import { cache } from './cache';
 import { Rollback } from './data';
 import { Endpoint } from '@pollium/readable-contracts/routing';
-import { useState } from 'react';
+import { useCallback, useInsertionEffect, useMemo, useRef, useState } from 'react';
 
 type Resource = Pick<Endpoint, 'path'>;
 
@@ -54,39 +54,45 @@ export const refreshAfter = (
     return cache.refresh((path, entryBase) => (entryBase === base && onBranch(path)) || patterns.some((pattern) => pattern.test(path)));
 };
 
+// run and reset are the same function on every render, and the mutation the same object while its state
+// holds, so a component can hand them to memoized children and effects; run calls with the options of the
+// last render.
 export const useMutation = <I, O, Q extends object = object>(
     endpoint: Endpoint<I, O, Q>,
-    { base, path, invalidates, onSuccess, optimistic }: MutationOptions<O, I> = {}
+    options: MutationOptions<O, I> = {}
 ): Mutation<I, O, Q> => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<Error | undefined>(undefined);
+    // Set before any layout effect runs, so a child that calls run from its own sees this render's options.
+    const latest = useRef({ endpoint, options });
+    useInsertionEffect(() => {
+        latest.current = { endpoint, options };
+    });
 
-    const refresh = (merged: CallArgs<unknown>) =>
-        refreshAfter(endpoint.method, pathOf(endpoint.path, merged.path), invalidates, merged.base);
-
-    // An optimistic change shows before the request leaves. When the api refuses, it is rolled back
-    // and the branch refreshes, so the api's answer replaces whatever the rollback could not restore.
-    const sent = async (merged: CallArgs<unknown>): Promise<O> => {
-        const rollback = optimistic?.(merged.body as I, { path: filledPath(merged.path), query: merged.query });
-        try{
-            return await request(endpoint, merged) as O;
-        }catch(cause: unknown){
-            if(typeof rollback === 'function'){
-                rollback();
-                if(isComplete(endpoint.path, merged.path)) void refresh(merged);
-            }
-            throw cause;
-        }
-    };
-
-    const run = async (...[args]: ArgsOf<I, 'json', Q>): Promise<O> => {
+    const run = useCallback(async (...[args]: ArgsOf<I, 'json', Q>): Promise<O> => {
+        const { endpoint: called, options: { base, path, invalidates, onSuccess, optimistic } } = latest.current;
         const merged: CallArgs<unknown> = { base, ...args, path: { ...path, ...args?.path } };
+        const refresh = () => refreshAfter(called.method, pathOf(called.path, merged.path), invalidates, merged.base);
+        // An optimistic change shows before the request leaves. When the api refuses, it is rolled back
+        // and the branch refreshes, so the api's answer replaces whatever the rollback could not restore.
+        const sent = async (): Promise<O> => {
+            const rollback = optimistic?.(merged.body as I, { path: filledPath(merged.path), query: merged.query });
+            try{
+                return await request(called, merged) as O;
+            }catch(cause: unknown){
+                if(typeof rollback === 'function'){
+                    rollback();
+                    if(isComplete(called.path, merged.path)) void refresh();
+                }
+                throw cause;
+            }
+        };
         setLoading(true);
         setError(undefined);
 
         try{
-            const data = await sent(merged);
-            void refresh(merged);
+            const data = await sent();
+            void refresh();
             onSuccess?.(data);
             return data;
         }catch(cause: unknown){
@@ -95,12 +101,8 @@ export const useMutation = <I, O, Q extends object = object>(
         }finally{
             setLoading(false);
         }
-    };
+    }, []);
+    const reset = useCallback(() => setError(undefined), []);
 
-    return {
-        run,
-        loading,
-        error,
-        reset: () => setError(undefined)
-    };
+    return useMemo(() => ({ run, loading, error, reset }), [run, loading, error, reset]);
 };
