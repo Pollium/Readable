@@ -313,9 +313,18 @@ export default class Note extends BaseModel{
 On SQLite:
 
 - Each connection gets a `uuidv7()` SQL function, so the id's default works there too.
-- The root manager's transactions (`dataSource.transaction`, `Model.getRepository().manager.transaction`)
-  run one at a time on the one connection; a transaction opened inside one goes through the manager it was
-  handed and is a savepoint. Opening one through the root manager from inside another waits forever.
+- Every transaction runs one at a time on the one connection, whoever opens it: `dataSource.transaction`,
+  `Model.getRepository().manager.transaction`, the one TypeORM opens for `save()` and `remove()`, and a
+  query runner's `startTransaction()`. The next waits until the open one commits or rolls back, and one
+  that throws rolls back and lets the next in.
+- A statement outside any transaction waits too, so it never runs between another's writes: on one
+  connection it would run inside that transaction, see writes that may still roll back, and roll back
+  with them.
+- Inside a transaction, query through the manager it hands you; a transaction opened through it is a
+  savepoint. Inside `dataSource.transaction` or the root manager's, the root manager and the models' own
+  methods (`Note.findOneBy`, `note.save()`) go through it as well, as far as AsyncLocalStorage follows the
+  callback. Anywhere else, in a query runner's own transaction or a TypeORM listener or subscriber, a
+  statement through another manager waits for the transaction it is inside, and so forever.
 - `advisoryLock` does nothing, since transactions already run one at a time; `isUniqueViolation`
   recognises SQLite's unique and primary key errors; `recentDates` and `countPerDay` count days in UTC.
 - `DATABASE_SCHEMA` and `timestamptz` are ignored, and dates are `datetime`.
