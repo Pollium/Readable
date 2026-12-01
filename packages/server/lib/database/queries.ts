@@ -68,7 +68,7 @@ export const nextPosition = async <T extends Positioned>(
     return last ? last.position + 1 : 0;
 };
 
-// SQLite runs the root manager's transactions one at a time, so a transaction already holds every lock.
+// SQLite runs every transaction one at a time, so a transaction already holds every lock.
 export const advisoryLock = async (manager: EntityManager, namespace: number, key: string) => {
     if(onSqlite(manager)) return;
     await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, $2))', [key, namespace]);

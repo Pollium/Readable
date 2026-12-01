@@ -21,6 +21,22 @@ export class ValidationError extends RuntimeError{
     }
 }
 
+// A wait for SQLite's one connection while one holder kept it for connectionWaitMs. It is a programming
+// error rather than an answer, so it is no RuntimeError: it is logged and answered 500 Server::Internal.
+export class ConnectionWaitError extends Error{
+    name = 'ConnectionWaitError';
+
+    constructor(readonly waitMs: number){
+        super(
+            `Waited ${waitMs} ms for SQLite's connection while one transaction kept it. Most likely the call was `
+            + 'made inside that transaction, outside its own manager (through the root manager or a model\'s own '
+            + 'method where AsyncLocalStorage lost the transaction, in a TypeORM listener or subscriber, or inside '
+            + 'a query runner\'s own transaction), and so waited for itself: query through the manager the '
+            + 'transaction hands you.'
+        );
+    }
+}
+
 export const RequestError = defineErrors(RequestErrors);
 export const RequestProtocolError = defineErrors(RequestProtocolErrors);
 export const ServerError = defineErrors(ServerErrors);

@@ -43,7 +43,9 @@ export const readableConfig = (
     return mergeConfig<ReadableUserConfig, ReadableUserConfig>({
         plugins: [
             autoValidateForm(),
-            typia({ tsconfig, cache: true })
+            // No cache: it is keyed by each file's own text, so a form whose type changed in another file kept
+            // the validator of the old type.
+            typia({ tsconfig, cache: false })
         ],
         resolve: {
             alias: {
