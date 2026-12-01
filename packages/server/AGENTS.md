@@ -89,6 +89,10 @@ nothing configured the process, `build()` configures `{ name, jwtSecret: null, r
 with `name` from its options or `readable`. The name keys its event and relay channels, so give one.
 A `configure()` made before `build()` is kept.
 
+`stop()` closes the app's gateways, server, queues and database. The event bus, `broadcast` and the
+transport belong to the process, so the last built app to stop closes them: several apps in one process
+each call `stop()`, and none of them cuts off the others.
+
 Every answer carries `x-trace-id`: the caller's when it is one printable token of up to 128 characters,
 a new UUID otherwise. While the request runs, `traceId()` from `app/trace` returns it and every log line
 carries it as `traceId`.
