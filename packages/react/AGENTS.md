@@ -387,6 +387,9 @@ useChannel(towerGateway, { 'tower.overview': overview.set }, { join: ['tower.wat
 - Bytes: a handler gets `(data, bytes)` for a binary frame; `send` and `request` take `{ bytes }`; an
   answer returns `binary(data, bytes)` from `@pollium/readable-contracts/gateway`.
 - The socket reconnects when the session's token changes, with the new one or without one, and joins again.
+- `status` is `open` once the gateway says it accepted the socket, after its connect handlers ran, not
+  when the socket opens: a refused socket opens for an instant before it closes, and never reads `open`.
+  Joins and queued messages are sent then too, so a refused socket is sent nothing.
 - A close with `4401` or `4403` and an error code as its reason is a refusal: the channel stays closed,
   `lastError` is that code, and a new session opens it again. A refusal of another status backs off as
   any drop does.

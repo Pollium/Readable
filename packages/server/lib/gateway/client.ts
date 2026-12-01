@@ -1,3 +1,4 @@
+import { askReady } from '@pollium/readable-contracts/gateway';
 import { GatewayLink, LinkOptions, LinkSocket } from '@pollium/readable-contracts/gateway-link';
 
 export type {
@@ -9,7 +10,7 @@ export type {
     LinkStatus as ClientStatus
 } from '@pollium/readable-contracts/gateway-link';
 
-export interface GatewayClientOptions extends LinkOptions{
+export interface GatewayClientOptions extends Omit<LinkOptions, 'ready'>{
     token?: string;
     protocols?: string[];
     headers?: Record<string, string>;
@@ -23,8 +24,8 @@ export class GatewayClient extends GatewayLink{
     readonly #headers: Record<string, string> | undefined;
 
     constructor(url: string, { token, protocols = [], headers, ...options }: GatewayClientOptions = {}){
-        super({ queue: true, ...options });
-        this.#url = url;
+        super({ queue: true, ...options, ready: true });
+        this.#url = askReady(url);
         this.#protocols = token === undefined ? protocols : [token, ...protocols];
         this.#headers = headers;
         this.connect();

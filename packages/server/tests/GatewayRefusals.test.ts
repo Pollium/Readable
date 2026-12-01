@@ -1,11 +1,11 @@
 import 'reflect-metadata';
-import BaseGateway, { Channel, OnConnect } from '../lib/gateway/Gateway';
+import BaseGateway, { Channel, Connection, OnConnect } from '../lib/gateway/Gateway';
 import { SocketAuthenticatedRoute } from '../lib/auth/guards';
 import { JWTService, sessionCutoffs } from '../lib/auth/sessions';
 import { RuntimeError } from '../lib/app/errors';
 import { configure } from '../lib/app/config';
 import { Middleware, MiddlewareFn } from '../lib/http/middleware';
-import { closeServed, opened, peer, serve } from './support/live';
+import { closeServed, nextFrame, opened, peer, serve } from './support/live';
 import { SocketClose } from '@pollium/readable-contracts/gateway';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TEST_REDIS } from './env';
@@ -41,6 +41,15 @@ class TeamGateway extends BaseGateway{
     @OnConnect()
     connect(){
         connected.push('team');
+    }
+}
+
+@Channel('/greeting')
+class GreetingGateway extends BaseGateway{
+    @OnConnect()
+    async connect(@Connection() connection: Connection){
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        connection.send('hello');
     }
 }
 
@@ -95,6 +104,33 @@ describe('a channel that closes the sockets it refuses', () => {
 
         await expect.poll(() => connected).toEqual(['signed']);
         expect(client.socket.readyState).toBe(WebSocket.OPEN);
+    });
+});
+
+describe('a socket that asks to be told it was accepted', () => {
+    it('is told after its connect handlers ran', async () => {
+        const { url } = await serve([GreetingGateway]);
+        const client = await opened(url('/greeting?ready=1'));
+
+        await expect(nextFrame(client, 2)).resolves.toEqual({ ready: true });
+        expect(client.frames()).toEqual([{ type: 'hello' }, { ready: true }]);
+    });
+
+    it('is told nothing when it is refused', async () => {
+        const { url } = await serve([SignedGateway]);
+        const client = peer(url('/signed?ready=1'), 'not-a-token');
+
+        await expect(client.closed).resolves.toMatchObject({ code: SocketClose.Unauthenticated });
+        expect(client.frames()).toEqual([]);
+    });
+
+    it('is the only one told', async () => {
+        const { url } = await serve([GreetingGateway]);
+        const client = await opened(url('/greeting'));
+
+        await nextFrame(client);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(client.frames()).toEqual([{ type: 'hello' }]);
     });
 });
 

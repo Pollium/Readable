@@ -1,7 +1,7 @@
 import { useChannel } from '../lib/live/useChannel';
 import { channels } from '../lib/live/SocketChannel';
 import { session } from '../lib/session/session';
-import { binary, SocketClose } from '@pollium/readable-contracts/gateway';
+import { binary, readyFrame, SocketClose } from '@pollium/readable-contracts/gateway';
 import { fakeSockets } from './support/fake-socket';
 import { noteGateway } from './support/notes';
 import { act, renderHook } from '@testing-library/react';
@@ -294,7 +294,7 @@ describe('useChannel and the session', () => {
         const sockets = fakeSockets();
         session.start('token-a');
         const { result } = renderHook(() => useChannel(noteGateway, {}));
-        act(() => sockets.last.open());
+        act(() => sockets.last.upgrade());
 
         act(() => sockets.last.close(SocketClose.Forbidden, 'Team::NotMember'));
         act(() => vi.advanceTimersByTime(20_000));
@@ -313,7 +313,7 @@ describe('useChannel and the session', () => {
         const sockets = fakeSockets();
         renderHook(() => useChannel(noteGateway, {}));
         const refused = () => act(() => {
-            sockets.last.open();
+            sockets.last.upgrade();
             sockets.last.close(4429, 'RateLimit::TooManyRequests');
         });
 
@@ -326,6 +326,40 @@ describe('useChannel and the session', () => {
         act(() => vi.advanceTimersByTime(1));
 
         expect(sockets.opened).toHaveLength(3);
+    });
+
+    it('never says open for a socket the gateway refuses, nor sends it anything', () => {
+        vi.useFakeTimers();
+        const sockets = fakeSockets();
+        session.start('token-a');
+        const statuses: string[] = [];
+        renderHook(() => {
+            const channel = useChannel(noteGateway, {}, { join: ['note.watch', { notebookId: 'nb1' }] });
+            statuses.push(channel.status);
+            return channel;
+        });
+
+        act(() => sockets.last.upgrade());
+        act(() => sockets.last.close(SocketClose.Unauthenticated, 'Auth::InvalidToken'));
+        act(() => vi.advanceTimersByTime(20_000));
+
+        expect(statuses).not.toContain('open');
+        expect(statuses.at(-1)).toBe('closed');
+        expect(sockets.last.sent).toEqual([]);
+    });
+
+    it('is open once the gateway says it accepted the socket, not when the socket opens', () => {
+        const sockets = fakeSockets();
+        const { result } = renderHook(() => useChannel(noteGateway, {}, { join: ['note.watch', { notebookId: 'nb1' }] }));
+
+        act(() => sockets.last.upgrade());
+        expect(result.current.status).toBe('connecting');
+        expect(sockets.last.sent).toEqual([]);
+
+        act(() => sockets.last.receive(readyFrame()));
+        expect(result.current.status).toBe('open');
+        expect(sockets.last.sent).toEqual([{ type: 'note.watch', notebookId: 'nb1' }]);
+        expect(new URL(sockets.last.url).searchParams.get('ready')).toBe('1');
     });
 
     it('closes for good once its last reader is gone, whatever the session does', () => {

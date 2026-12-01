@@ -456,6 +456,14 @@ const status = await client.request('cluster.status', { clusterId }, { timeoutMs
   `on(type, (data, bytes) => ...)`, `answer(type, handler)`, `onStatus`, `onError`, `reconnect()`, `close()`.
 - A close with `4401`, or `4403` with an error code, stays closed and hands the code to `onError`;
   anything else reconnects.
+- It is `open` once the gateway says it accepted the socket, after the connect handlers ran: it connects
+  with `?ready=1` and waits for the gateway's `{ ready: true }` frame. A refused socket never reads
+  `open`, and its joins and queue wait for the next one.
+
+A socket that connects with `?ready=1` (`askReady(url)` from `@pollium/readable-contracts/gateway`) is
+sent `{ ready: true }` once every connect handler has finished, and a refused one is sent nothing; the
+open event cannot tell them apart. `isReadyFrame(frame)` reads it. A socket that does not ask is sent
+nothing extra. The browser's channel and `GatewayClient` ask, so they need a server of the same release.
 
 ## Testing
 

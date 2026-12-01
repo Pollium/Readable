@@ -6,6 +6,7 @@ import {
     Frame,
     FrameId,
     isFrameId,
+    isReadyFrame,
     isRefusal,
     reconnectDelay,
     SocketClose
@@ -51,6 +52,9 @@ export interface LinkOptions{
     queue?: boolean;
     queueLimit?: number;
     requestTimeoutMs?: number;
+    // The socket `open()` gives asked for the gateway's ready frame (`askReady`), so the link is open
+    // once that frame arrives rather than when the socket opens.
+    ready?: boolean;
 }
 
 interface Pending{
@@ -106,7 +110,8 @@ export abstract class GatewayLink{
         this.#options = {
             queue: options.queue ?? false,
             queueLimit: options.queueLimit ?? 256,
-            requestTimeoutMs: options.requestTimeoutMs ?? 30_000
+            requestTimeoutMs: options.requestTimeoutMs ?? 30_000,
+            ready: options.ready ?? false
         };
     }
 
@@ -237,13 +242,18 @@ export abstract class GatewayLink{
         socket.binaryType = 'arraybuffer';
         this.#socket = socket;
         socket.onopen = () => this.#onOpen(socket);
-        socket.onmessage = (event: { data: unknown }) => this.#receive(event.data);
+        socket.onmessage = (event: { data: unknown }) => this.#receive(socket, event.data);
         socket.onclose = (event: { code: number; reason?: string }) => this.#onClose(socket, event.code, event.reason ?? '');
     }
 
     #onOpen(socket: LinkSocket){
         if(socket !== this.#socket) return;
         this.#attemptsBeforeOpen = this.#attempts;
+        if(!this.#options.ready) this.#accepted();
+    }
+
+    // Joins and the queue go only to a socket the gateway accepted, so a refused one is sent nothing.
+    #accepted(){
         this.#attempts = 0;
 
         for(const join of this.#joins.values()) this.#write(join.raw);
@@ -279,13 +289,17 @@ export abstract class GatewayLink{
         if(refused) this.#errors.forEach((handler) => handler(reason, undefined));
     }
 
-    #receive(raw: unknown){
+    #receive(socket: LinkSocket, raw: unknown){
         if(typeof raw !== 'string' && !(raw instanceof ArrayBuffer) && !ArrayBuffer.isView(raw)) return;
 
         const decoded = decodeFrame(raw);
         if(decoded === undefined) return;
 
         const { frame, bytes } = decoded;
+        if(isReadyFrame(frame)){
+            if(this.#options.ready && socket === this.#socket && this.#status !== 'open') this.#accepted();
+            return;
+        }
         if(isFrameId(frame.re)) return this.#settle(frame, frame.re, bytes);
         if(typeof frame.type === 'string' && isFrameId(frame.id)){
             void this.#answerRequest(frame.type, frame.id, frame.data, bytes);
