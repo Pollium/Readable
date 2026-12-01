@@ -460,7 +460,8 @@ when a gateway closes for it and when another tab signs out. A call still on its
 never ends a session started after it. Every query forgets what it loaded. One last asked with the token
 is not asked again without it, which would only be refused: it answers `401 Auth::Unauthorized` without a
 request until the next session, `reload()`, or a component that mounts on it after the session ended.
-One asked without a token asks again at once.
+`clearData()` or `removeData()` while there is no session keeps it that way, so an app can forget its
+answers on sign-out without a request for each query on screen. One asked without a token asks again at once.
 
 ## Testing
 

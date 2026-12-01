@@ -1,4 +1,5 @@
 import { session, useSession } from '../lib/session/session';
+import { clearData } from '../lib/query/data';
 import { prefetch, Upstream, useQuery } from '../lib/query/useQuery';
 import { fakeApi } from './support/fake-api';
 import { Note, noteRoutes } from './support/notes';
@@ -327,6 +328,35 @@ describe('useQuery', () => {
         act(() => session.start('token-b'));
         await waitFor(() => expect(result.current.me.data).toEqual({ id: 'u1' }));
         expect(api.calls('GET', '/me')).toHaveLength(2);
+    });
+
+    it('holds what needed the session when the app forgets its answers as the session ends', async () => {
+        const api = fakeApi();
+        api.on('GET', '/me', ({ headers }) => headers.Authorization
+            ? { body: { data: { id: 'u1' } } }
+            : { status: 401, body: { error: 'Auth::Unauthorized' } });
+        session.start('token-a');
+        const { result } = renderHook(() => useQuery(noteRoutes.me));
+        await waitFor(() => expect(result.current.data).toEqual({ id: 'u1' }));
+
+        // One app forgets once the cache has heard, another before: a listener of the session runs first.
+        const offEnd = session.onEnd(() => clearData());
+        act(() => session.end());
+        offEnd();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(result.current.error).toMatchObject({ status: 401, message: 'Auth::Unauthorized' });
+
+        act(() => session.start('token-b'));
+        await waitFor(() => expect(result.current.data).toEqual({ id: 'u1' }));
+        const offSession = session.subscribe(() => {
+            if(session.token === null) clearData();
+        });
+        act(() => session.end());
+        offSession();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+
+        expect(result.current.error).toMatchObject({ status: 401, message: 'Auth::Unauthorized' });
+        expect(api.calls('GET', '/me').map((sent) => sent.headers.Authorization)).toEqual(['Bearer token-a', 'Bearer token-b']);
     });
 
     it('asks without a session for a component that mounts after it ended', async () => {

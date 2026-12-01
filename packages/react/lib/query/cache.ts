@@ -201,15 +201,11 @@ class QueryCache{
         }
     }
 
-    // What was asked with the session is not asked again without one, which would only be refused:
-    // it answers the refusal until the next session, a reload, or a component that mounts on it.
     clear(){
         for(const entry of this.#entries.values()){
-            entry.run += 1;
-            entry.pending = null;
-            entry.fetchedAt = 0;
-            entry.held = entry.signed;
-            this.#update(entry, entry.held ? { ...EMPTY, error: new ApiError(401, AuthError.Unauthorized().message) } : EMPTY);
+            this.#stop(entry);
+            if(entry.signed) this.#hold(entry);
+            else this.#update(entry, EMPTY);
         }
     }
 
@@ -235,12 +231,27 @@ class QueryCache{
         entry.fetchedAt = 0;
     }
 
+    // An app that forgets its answers when the session ends, before the cache hears of it or after,
+    // still has what needed the session held rather than asked again without it.
     #reset(key: string, entry: Entry){
+        this.#stop(entry);
+        if(entry.signed && session.token === null) return this.#hold(entry);
+
+        this.#update(entry, EMPTY);
+        if(entry.listeners.size > 0) void this.fetch(key, { force: true });
+    }
+
+    #stop(entry: Entry){
         entry.run += 1;
         entry.pending = null;
         entry.fetchedAt = 0;
-        this.#update(entry, EMPTY);
-        if(entry.listeners.size > 0) void this.fetch(key, { force: true });
+    }
+
+    // What was asked with the session is not asked again without one, which would only be refused:
+    // it answers the refusal until the next session, a reload, or a component that mounts on it.
+    #hold(entry: Entry){
+        entry.held = true;
+        this.#update(entry, { ...EMPTY, error: new ApiError(401, AuthError.Unauthorized().message) });
     }
 
     #sweep(){
