@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
     plugins: [
         autoValidateForm(),
-        typia({ tsconfig: './tsconfig.json', cache: true })
+        typia({ tsconfig: './tsconfig.json', cache: false })
     ],
     test: {
         environment: 'happy-dom',
