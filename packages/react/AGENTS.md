@@ -152,6 +152,9 @@ const detail = useQuery(issueRoutes.get, { path: { projectId, issueId } });
 ```
 
 - A query answers `{ data, loading, error, reload, set }`. `data` is `null` until something lands.
+- The query is the same object from one render to the next until something in it changes, and `reload` and
+  `set` stay the same functions, so they can go in an effect's dependencies or to a memoized child.
+  `useQueries` keeps its array, and each query in it, the same way; `usePages` keeps its pages and `items`.
 - It waits while a path param is `undefined`, while the target is falsy (`issueId && { ... }`), while
   `enabled` is `false` and while a query in `dependsOn` has no data yet. `dependsOn` takes any
   `{ data, loading, error, reload }`, a query from an app's own hook too. A query in `dependsOn` that
@@ -262,6 +265,8 @@ const update = useMutation(issueRoutes.update, { path: { projectId, issueId } })
 await update.run({ body: { status } });
 ```
 
+- `run` and `reset` are the same functions on every render, and the mutation the same object while its
+  `loading` and `error` hold. `run` calls with the options of the last render.
 - After it succeeds, a mutation refreshes every query on its branch of the path: `PATCH
   /projects/1/issues/9` refreshes `/projects/1/issues/9`, what is under it, and `/projects/1/issues`,
   `/projects/1` and `/projects` above it. A `DELETE` refreshes only what is above it.

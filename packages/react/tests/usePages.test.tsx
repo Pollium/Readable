@@ -263,3 +263,20 @@ describe('usePages', () => {
         expect(typed).toBeTypeOf('function');
     });
 });
+
+describe('usePages between renders', () => {
+    it('hands back the same pages until one of them changes', async () => {
+        feed(3);
+        const { result, rerender } = renderHook(() => usePages(noteRoutes.feed, { path }));
+        await waitFor(() => expect(ids(result.current.data)).toEqual(['n1', 'n2', 'n3']));
+        const landed = result.current;
+
+        rerender();
+        expect(result.current).toBe(landed);
+        expect(result.current.items).toBe(landed.items);
+
+        act(() => landed.set((items) => items.slice(1)));
+        expect(result.current).not.toBe(landed);
+        expect(ids(result.current.data)).toEqual(['n2', 'n3']);
+    });
+});

@@ -8,6 +8,11 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'r
 
 export type QueriesOptions<O, T> = Omit<QueryOptions<O, T>, 'pollMs'>;
 
+interface Built<T, O>{
+    inputs: readonly unknown[];
+    query: Query<T, O>;
+}
+
 const same = (a: readonly Snapshot[], b: readonly Snapshot[]): boolean =>
     a.length === b.length && a.every((snapshot, index) => snapshot === b[index]);
 
@@ -60,6 +65,19 @@ export const useQueries = <I, O, T = O, Q extends object = object>(
         }
     })), [joined, upstreamReload]);
 
-    return snapshots.map((snapshot, index) =>
-        queryOf(snapshot, keys[index] !== null, gate, select, handles[index].reload, handles[index].set));
+    // The same array while no query in it changed, and in a new one the same query for each that did not.
+    const { waiting, failed } = gate;
+    const built = useRef<readonly Built<T, O>[]>([]);
+    return useMemo(() => {
+        const next = snapshots.map((snapshot, index): Built<T, O> => {
+            const inputs = [snapshot, keys[index] !== null, waiting, failed, select, handles[index]];
+            const before = built.current[index];
+            if(before?.inputs.every((input, at) => input === inputs[at])) return before;
+
+            const query = queryOf(snapshot, keys[index] !== null, { open: gate.open, waiting, failed }, select, handles[index].reload, handles[index].set);
+            return { inputs, query };
+        });
+        built.current = next;
+        return next.map(({ query }) => query);
+    }, [snapshots, joined, waiting, failed, select, handles]);
 };
