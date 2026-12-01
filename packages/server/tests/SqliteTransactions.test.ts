@@ -1,6 +1,10 @@
 import 'reflect-metadata';
 import { BaseModel } from '../lib/database/models';
+import { ConnectionWaitError } from '../lib/app/errors';
+import { answerOf } from '../lib/app/error-answers';
+import { DatabaseOptions } from '../lib/database/data-source';
 import { Column, DataSource, Entity, EntityManager } from 'typeorm';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,10 +18,12 @@ class LiteJob extends BaseModel{
 }
 
 const ROUNDS = 40;
+const WAIT_MS = 100;
 
 let dir: string;
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const tick = () => pause(1);
 
 // Resolves once its transaction has written its first row and is still open.
 const midway = () => {
@@ -27,7 +33,8 @@ const midway = () => {
 };
 
 // A database file of its own for each test, as VOLT keeps its data.
-const open = (): Promise<DataSource> => openSqlite([LiteJob], `sqlite:${join(dir, crypto.randomUUID())}.db`);
+const open = (options?: DatabaseOptions): Promise<DataSource> =>
+    openSqlite([LiteJob], `sqlite:${join(dir, crypto.randomUUID())}.db`, options);
 
 const job = (manager: EntityManager, title: string) => manager.save(manager.create(LiteJob, { title }));
 
@@ -138,6 +145,48 @@ describe('transactions on SQLite', () => {
 
         await written;
         expect(counted).toBe(2);
+        await dataSource.destroy();
+    });
+
+    it('fails a root manager call that lost its transaction after the wait, and commits the transaction', async () => {
+        const dataSource = await open({ connectionWaitMs: WAIT_MS });
+        // Runs a call without the transaction's AsyncLocalStorage store, as a runtime that loses it across
+        // await, or a TypeORM listener, would.
+        const storeless = AsyncLocalStorage.snapshot();
+
+        const outcome = await dataSource.transaction(async (manager) => {
+            await job(manager, 'before');
+            const started = performance.now();
+            const failure = await storeless(() => dataSource.manager.count(LiteJob)).catch((error) => error);
+            const waited = performance.now() - started;
+            await job(manager, 'after');
+            return { failure, waited };
+        });
+
+        expect(outcome.failure).toBeInstanceOf(ConnectionWaitError);
+        expect((outcome.failure as Error).message).toContain('inside that transaction, outside its own manager');
+        expect(answerOf(outcome.failure).message).toBe('Server::Internal');
+        // A timer may fire a few milliseconds early by the performance clock.
+        expect(outcome.waited).toBeGreaterThanOrEqual(WAIT_MS - 5);
+        await expect(titles(dataSource)).resolves.toEqual(['after', 'before']);
+        await dataSource.destroy();
+    });
+
+    it('lets a line of short transactions that outlasts the wait run to its end', async () => {
+        const dataSource = await open({ connectionWaitMs: WAIT_MS });
+        const started = performance.now();
+
+        // Each holds the connection a quarter of the wait, so the last in line waits for longer than it.
+        const writes = Array.from({ length: 12 }, (_, round) => dataSource.transaction(async (manager) => {
+            await job(manager, `short ${round}`);
+            await pause(WAIT_MS / 4);
+        }));
+        const counted = dataSource.getRepository(LiteJob).count();
+        const failures = (await Promise.allSettled(writes)).filter((write) => write.status === 'rejected');
+
+        expect(failures).toEqual([]);
+        await expect(counted).resolves.toBe(12);
+        expect(performance.now() - started).toBeGreaterThan(WAIT_MS * 2);
         await dataSource.destroy();
     });
 });
