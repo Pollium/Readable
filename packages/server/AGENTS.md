@@ -151,7 +151,9 @@ export default class NoteController extends AuthenticatedController{
   over keys of the same name); `PageMeta<Extra>` and `PageOf<T, Extra>` type it on the web.
 - `new RawResponse(body, contentType, status, headers)`: `body` is a string, `Buffer`, `Uint8Array` or
   `Readable`, piped as it comes. A `Vary` in `headers` adds to the one CORS and compression set. A stream
-  that fails before its first byte is answered as an error; after it, the connection is cut.
+  that fails before its first byte is answered as an error, `{ error }` in JSON with the error's status
+  and none of the stream's own headers (its `contentType` and `headers`, a `Vary` aside); after its first
+  byte, the connection is cut.
 - `download(body, { filename, contentType, disposition, length, cache, headers })` from `http/download` is
   the `RawResponse` of a file: `Content-Disposition` (`attachment` unless `disposition: 'inline'`) with an
   ASCII `filename=` and an RFC 5987 `filename*=` when the name needs one, `X-Content-Type-Options:
