@@ -457,8 +457,10 @@ a bearer token on every call and socket. `legacyKeys: ['authToken']` moves a tok
 on the first read, once, and empties the old keys; a token under the session key wins. The session ends by
 itself when the api answers `401 Auth::Unauthorized` or `Auth::InvalidToken` to the token it was sent,
 when a gateway closes for it and when another tab signs out. A call still on its way with an old token
-never ends a session started after it. Every query forgets what it loaded, and the ones still on screen
-once the guards have taken the protected pages away ask again without the token.
+never ends a session started after it. Every query forgets what it loaded. One last asked with the token
+is not asked again without it, which would only be refused: it answers `401 Auth::Unauthorized` without a
+request until the next session, `reload()`, or a component that mounts on it after the session ended.
+One asked without a token asks again at once.
 
 ## Testing
 
