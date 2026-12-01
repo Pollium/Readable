@@ -21,7 +21,7 @@ describe('useChannel', () => {
 
         renderHook(() => useChannel(noteGateway, {}));
 
-        expect(sockets.last).toMatchObject({ url: 'ws://api.test/notes/live', protocol: 'token-a' });
+        expect(sockets.last).toMatchObject({ url: 'ws://api.test/notes/live?ready=1', protocol: 'token-a' });
     });
 
     it('hands each frame to its handler, and keeps the error the gateway answered', () => {

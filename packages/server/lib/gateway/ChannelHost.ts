@@ -15,6 +15,8 @@ import {
     Frame,
     FrameId,
     isFrameId,
+    READY_QUERY,
+    readyFrame,
     refusalCode,
     SocketClose
 } from '@pollium/readable-contracts/gateway';
@@ -22,6 +24,8 @@ import { WebSocket } from '@fastify/websocket';
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import type BaseGateway from './Gateway';
+
+const asksReady = (req: FastifyRequest): boolean => (req.query as Record<string, unknown> | undefined)?.[READY_QUERY] === '1';
 
 export interface RoomSendOptions{
     except?: Connection<object> | string;
@@ -242,6 +246,7 @@ export class ChannelHost{
         this.registry.add(socket, connection);
         const watches = this.#watch(connection);
         const ready = this.#lifecycle('connect', connection);
+        if(asksReady(req)) void ready.then(() => connection.write(JSON.stringify(readyFrame())));
 
         socket.on('message', (raw: Buffer, isBinary: boolean) => {
             void abortScope.run(disconnected.signal, () => this.#receive(connection, raw, isBinary, ready));

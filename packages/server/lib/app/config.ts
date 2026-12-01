@@ -45,6 +45,8 @@ export const configure = (next: ReadableConfig) => {
     current = next;
 };
 
+export const isConfigured = (): boolean => current !== undefined;
+
 export const readableConfig = (): ReadableConfig => {
     if(!current) throw ConfigError.MissingEnv('readable');
     return current;

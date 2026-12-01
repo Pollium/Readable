@@ -102,3 +102,13 @@ const CODE = /^[^:\s]+::[^:\s]+/;
 export const isRefusal = (reason: string | undefined): boolean => CODE.test(reason ?? '');
 
 export const refusalCode = (status: number): number => status >= 400 && status < 600 ? 4000 + status : 4500;
+
+// A socket that asks with `?ready=1` is told it was accepted once the gateway's connect handlers have
+// run. Its open event cannot say so: a refused socket opens for an instant before it is closed.
+export const READY_QUERY = 'ready';
+
+export const readyFrame = (): Frame => ({ ready: true });
+
+export const isReadyFrame = (frame: Frame): boolean => frame.ready === true && frame.type === undefined;
+
+export const askReady = (url: string): string => `${url}${url.includes('?') ? '&' : '?'}${READY_QUERY}=1`;

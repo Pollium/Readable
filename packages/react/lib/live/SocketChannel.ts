@@ -1,6 +1,6 @@
 import { settings } from '../app/config';
 import { session } from '../session/session';
-import { SocketClose } from '@pollium/readable-contracts/gateway';
+import { askReady, SocketClose } from '@pollium/readable-contracts/gateway';
 import { CloseVerdict, GatewayLink, LinkSocket, LinkStatus } from '@pollium/readable-contracts/gateway-link';
 
 export type {
@@ -19,7 +19,7 @@ export class SocketChannel extends GatewayLink{
     readonly #unsubscribe: () => void;
 
     constructor(path: string){
-        super();
+        super({ ready: true });
         this.#path = path;
         window.addEventListener('online', this.#recover);
         document.addEventListener('visibilitychange', this.#onVisibility);
@@ -37,7 +37,7 @@ export class SocketChannel extends GatewayLink{
     protected open(): LinkSocket{
         const token = session.token;
         this.#token = token;
-        const url = `${settings().apiUrl.replace(/^http/, 'ws')}${this.#path}`;
+        const url = askReady(`${settings().apiUrl.replace(/^http/, 'ws')}${this.#path}`);
         return token === null ? new WebSocket(url) : new WebSocket(url, token);
     }
 

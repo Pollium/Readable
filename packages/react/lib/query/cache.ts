@@ -1,5 +1,6 @@
 import { ApiError, toError } from '../http/ApiError';
 import { session } from '../session/session';
+import { AuthErrors, defineErrors } from '@pollium/readable-contracts/errors';
 
 export type Retry = number | ((error: Error, attempt: number) => boolean);
 
@@ -30,6 +31,8 @@ export interface Saved{
 
 interface Entry extends Source, Keeping{
     read: boolean;
+    signed: boolean;
+    held: boolean;
     snapshot: Snapshot;
     fetchedAt: number;
     marks: number;
@@ -42,6 +45,8 @@ interface Entry extends Source, Keeping{
 const EMPTY: Snapshot = { data: undefined, error: undefined, fetching: false, landed: false };
 
 const KEEP_MS = 300_000;
+
+const AuthError = defineErrors(AuthErrors);
 
 // A count retries only what may answer otherwise the next time: no answer at all, or an api that was
 // down, busy or limiting. A function decides for any error.
@@ -76,6 +81,8 @@ class QueryCache{
             keepMs,
             retry,
             read: false,
+            signed: false,
+            held: false,
             snapshot: EMPTY,
             fetchedAt: 0,
             marks: 0,
@@ -93,7 +100,10 @@ class QueryCache{
     subscribe(key: string, listener: () => void): () => void{
         const entry = this.#entries.get(key);
         entry?.listeners.add(listener);
-        if(entry !== undefined) entry.read = true;
+        if(entry !== undefined){
+            entry.read = true;
+            entry.held = false;
+        }
         return () => {
             if(entry === undefined) return;
             entry.listeners.delete(listener);
@@ -104,11 +114,14 @@ class QueryCache{
     fetch(key: string, { force = false, maxAge = 30_000, retry }: { force?: boolean; maxAge?: number; retry?: Retry } = {}): Promise<void>{
         const entry = this.#entries.get(key);
         if(entry === undefined) return Promise.resolve();
+        if(entry.held && !force && session.token === null) return Promise.resolve();
         if(!force && entry.pending !== null) return entry.pending;
         if(!force && entry.fetchedAt > 0 && Date.now() - entry.fetchedAt < maxAge) return Promise.resolve();
 
         const run = ++entry.run;
         const marks = entry.marks;
+        entry.held = false;
+        entry.signed = session.token !== null;
         this.#update(entry, { fetching: true });
         entry.pending = this.#load(entry, run, retry ?? entry.retry).then(
             (data) => {
@@ -177,7 +190,7 @@ class QueryCache{
         for(const [key, entry] of this.#entries){
             if(!matches(entry.path, entry.base)) continue;
             this.#stale(entry);
-            if(entry.listeners.size > 0) refreshing.push(this.fetch(key, { force: true }));
+            if(entry.listeners.size > 0 && !entry.held) refreshing.push(this.fetch(key, { force: true }));
         }
         await Promise.all(refreshing);
     }
@@ -188,12 +201,15 @@ class QueryCache{
         }
     }
 
+    // What was asked with the session is not asked again without one, which would only be refused:
+    // it answers the refusal until the next session, a reload, or a component that mounts on it.
     clear(){
         for(const entry of this.#entries.values()){
             entry.run += 1;
             entry.pending = null;
             entry.fetchedAt = 0;
-            this.#update(entry, EMPTY);
+            entry.held = entry.signed;
+            this.#update(entry, entry.held ? { ...EMPTY, error: new ApiError(401, AuthError.Unauthorized().message) } : EMPTY);
         }
     }
 

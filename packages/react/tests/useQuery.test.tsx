@@ -301,18 +301,47 @@ describe('useQuery', () => {
         expect(api.calls('GET', '/me')).toHaveLength(1);
     });
 
-    it('forgets what it loaded when the session ends, and asks again without it', async () => {
+    it('forgets what it loaded when the session ends, and answers the refusal without asking again', async () => {
         const api = fakeApi();
         api.on('GET', '/me', ({ headers }) => headers.Authorization
             ? { body: { data: { id: 'u1' } } }
             : { status: 401, body: { error: 'Auth::Unauthorized' } });
+        api.on('GET', '/notebooks/nb1/notes', { body: { data: [note('n1')] } });
         session.start('token-a');
-        const { result } = renderHook(() => useQuery(noteRoutes.me));
-        await waitFor(() => expect(result.current.data).toEqual({ id: 'u1' }));
+        const { result } = renderHook(() => ({
+            me: useQuery(noteRoutes.me),
+            notes: useQuery(noteRoutes.list, { path: { notebookId: 'nb1' } })
+        }));
+        await waitFor(() => expect(result.current.notes.data).toEqual([note('n1')]));
+        await waitFor(() => expect(result.current.me.data).toEqual({ id: 'u1' }));
 
         act(() => session.end());
+        await new Promise((resolve) => setTimeout(resolve, 10));
 
-        expect(result.current.data).toBeNull();
-        await waitFor(() => expect(result.current.error?.message).toBe('Auth::Unauthorized'));
+        expect(result.current.me).toMatchObject({ data: null, loading: false });
+        expect(result.current.me.error).toMatchObject({ status: 401, message: 'Auth::Unauthorized' });
+        expect(result.current.notes.data).toBeNull();
+        expect(api.calls('GET', '/me')).toHaveLength(1);
+        expect(api.calls('GET', '/notebooks/nb1/notes')).toHaveLength(1);
+
+        act(() => session.start('token-b'));
+        await waitFor(() => expect(result.current.me.data).toEqual({ id: 'u1' }));
+        expect(api.calls('GET', '/me')).toHaveLength(2);
+    });
+
+    it('asks without a session for a component that mounts after it ended', async () => {
+        const api = fakeApi();
+        api.on('GET', '/notebooks/nb1/notes', { body: { data: [note('n1')] } });
+        session.start('token-a');
+        const first = renderHook(() => useQuery(noteRoutes.list, { path: { notebookId: 'nb1' } }));
+        await waitFor(() => expect(first.result.current.data).toEqual([note('n1')]));
+
+        act(() => session.end());
+        expect(first.result.current.error?.message).toBe('Auth::Unauthorized');
+        const second = renderHook(() => useQuery(noteRoutes.list, { path: { notebookId: 'nb1' } }));
+
+        await waitFor(() => expect(second.result.current.data).toEqual([note('n1')]));
+        expect(api.calls('GET', '/notebooks/nb1/notes')).toHaveLength(2);
+        expect(api.calls('GET', '/notebooks/nb1/notes')[1].headers.Authorization).toBeUndefined();
     });
 });

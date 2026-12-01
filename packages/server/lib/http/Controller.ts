@@ -6,6 +6,7 @@ import { takeBodyAsStream } from './stream-body';
 import { getParamResolvers } from './params';
 import { getMiddleware, getRateLimit } from './middleware';
 import { FastifyReply, FastifyRequest, RouteGenericInterface, FastifyInstance } from 'fastify';
+import { Readable } from 'node:stream';
 
 export interface RouteDefinition{
     path: string;
@@ -77,13 +78,30 @@ export const getStatus = (
         .find((binding) => binding.handlerName === handlerName)?.code;
 };
 
+// A stream that fails before its first byte is answered as an error, and that answer is not the
+// stream: Fastify has already copied the stream's headers onto the raw response, so they go from both.
+const unsentOnFailure = (reply: FastifyReply, body: Readable, names: string[]) => {
+    body.once('error', () => {
+        if(reply.raw.headersSent) return;
+        for(const name of names){
+            reply.removeHeader(name);
+            reply.raw.removeHeader(name);
+        }
+    });
+};
+
 // Vary adds to what CORS and compression already vary on instead of replacing it.
 const sendRaw = (reply: FastifyReply, { body, contentType, headers }: RawResponse) => {
+    const names = ['content-type'];
     for(const [name, value] of Object.entries(headers)){
         if(name.toLowerCase() === 'vary') varyOn(reply, String(value));
-        else reply.header(name, value);
+        else{
+            reply.header(name, value);
+            names.push(name);
+        }
     }
 
+    if(body instanceof Readable) unsentOnFailure(reply, body, names);
     return reply.type(contentType).send(body);
 };
 

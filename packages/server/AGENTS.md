@@ -84,6 +84,15 @@ Node checks `http.headersTimeout` against its own 5 minute `requestTimeout` when
 longer one goes with `http: { headersTimeout, requestTimeout: 0 }`. `ids`, `authenticate` and
 `signTestToken` are read by free functions, so the app being built sets them for the whole process.
 
+An `Application` built with `new Application(...)` rather than `readable()` needs no `configure()`: when
+nothing configured the process, `build()` configures `{ name, jwtSecret: null, redis: null, storage: null }`,
+with `name` from its options or `readable`. The name keys its event and relay channels, so give one.
+A `configure()` made before `build()` is kept.
+
+`stop()` closes the app's gateways, server, queues and database. The event bus, `broadcast` and the
+transport belong to the process, so the last built app to stop closes them: several apps in one process
+each call `stop()`, and none of them cuts off the others.
+
 Every answer carries `x-trace-id`: the caller's when it is one printable token of up to 128 characters,
 a new UUID otherwise. While the request runs, `traceId()` from `app/trace` returns it and every log line
 carries it as `traceId`.
@@ -151,7 +160,9 @@ export default class NoteController extends AuthenticatedController{
   over keys of the same name); `PageMeta<Extra>` and `PageOf<T, Extra>` type it on the web.
 - `new RawResponse(body, contentType, status, headers)`: `body` is a string, `Buffer`, `Uint8Array` or
   `Readable`, piped as it comes. A `Vary` in `headers` adds to the one CORS and compression set. A stream
-  that fails before its first byte is answered as an error; after it, the connection is cut.
+  that fails before its first byte is answered as an error, `{ error }` in JSON with the error's status
+  and none of the stream's own headers (its `contentType` and `headers`, a `Vary` aside); after its first
+  byte, the connection is cut.
 - `download(body, { filename, contentType, disposition, length, cache, headers })` from `http/download` is
   the `RawResponse` of a file: `Content-Disposition` (`attachment` unless `disposition: 'inline'`) with an
   ASCII `filename=` and an RFC 5987 `filename*=` when the name needs one, `X-Content-Type-Options:
@@ -456,6 +467,14 @@ const status = await client.request('cluster.status', { clusterId }, { timeoutMs
   `on(type, (data, bytes) => ...)`, `answer(type, handler)`, `onStatus`, `onError`, `reconnect()`, `close()`.
 - A close with `4401`, or `4403` with an error code, stays closed and hands the code to `onError`;
   anything else reconnects.
+- It is `open` once the gateway says it accepted the socket, after the connect handlers ran: it connects
+  with `?ready=1` and waits for the gateway's `{ ready: true }` frame. A refused socket never reads
+  `open`, and its joins and queue wait for the next one.
+
+A socket that connects with `?ready=1` (`askReady(url)` from `@pollium/readable-contracts/gateway`) is
+sent `{ ready: true }` once every connect handler has finished, and a refused one is sent nothing; the
+open event cannot tell them apart. `isReadyFrame(frame)` reads it. A socket that does not ask is sent
+nothing extra. The browser's channel and `GatewayClient` ask, so they need a server of the same release.
 
 ## Testing
 

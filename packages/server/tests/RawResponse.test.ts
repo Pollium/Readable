@@ -1,7 +1,8 @@
 import BaseController, { Route } from '../lib/http/Controller';
 import { RawResponse } from '../lib/http/responses';
 import { contentDisposition, download } from '../lib/http/download';
-import Fastify from 'fastify';
+import { RuntimeError } from '../lib/app/errors';
+import Fastify, { FastifyReply } from 'fastify';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 
@@ -37,6 +38,16 @@ class TrajectoryController extends BaseController{
         return new RawResponse(stream, 'application/octet-stream');
     }
 
+    @Route('/gone')
+    gone(){
+        const stream = new Readable({
+            read(){
+                this.destroy(new RuntimeError('Trajectory::FrameMissing', 404));
+            }
+        });
+        return download(stream, { filename: 'frame.dump', length: 64, headers: { 'x-atom-total': 2 } });
+    }
+
     @Route('/export')
     export(){
         return download(Readable.from(['a,b\n1,2\n']), { filename: 'résumé de análisis.csv', contentType: 'text/csv', cache: 'no-cache' });
@@ -53,8 +64,9 @@ class TrajectoryController extends BaseController{
     }
 }
 
-const get = async (url: string) => {
+const get = async (url: string, answerError?: (error: RuntimeError, reply: FastifyReply) => void) => {
     const app = Fastify();
+    if(answerError !== undefined) app.setErrorHandler((error: RuntimeError, _req, reply) => answerError(error, reply));
     app.addHook('onRequest', async (_req, reply) => {
         reply.header('vary', 'Origin');
     });
@@ -95,6 +107,20 @@ describe('RawResponse', () => {
         const res = await get('/broken');
 
         expect(res.statusCode).toBe(500);
+    });
+
+    it('answers that error as JSON, without the headers the stream carried', async () => {
+        const res = await get('/gone', (error, reply) => {
+            reply.status(error.statusCode).send({ error: error.message });
+        });
+
+        expect(res.statusCode).toBe(404);
+        expect(res.json()).toEqual({ error: 'Trajectory::FrameMissing' });
+        expect(res.headers['content-type']).toMatch(/^application\/json/);
+        expect(res.headers).not.toHaveProperty('content-disposition');
+        expect(res.headers).not.toHaveProperty('x-atom-total');
+        expect(res.headers).not.toHaveProperty('x-content-type-options');
+        expect(res.headers.vary).toBe('Origin');
     });
 });
 

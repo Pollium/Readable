@@ -1,4 +1,4 @@
-import { decodeFrame, encodeFrame } from '@pollium/readable-contracts/gateway';
+import { decodeFrame, encodeFrame, READY_QUERY, readyFrame } from '@pollium/readable-contracts/gateway';
 import { vi } from 'vitest';
 
 export interface SentBinary{
@@ -23,7 +23,14 @@ export class FakeSocket{
         FakeSocket.opened.push(this);
     }
 
+    // Opens and is accepted, as a gateway that runs its connect handlers and says so.
     open(){
+        this.upgrade();
+        if(new URL(this.url).searchParams.get(READY_QUERY) === '1') this.receive(readyFrame());
+    }
+
+    // Opens only, as a socket does for an instant before the gateway refuses it.
+    upgrade(){
         this.readyState = FakeSocket.OPEN;
         this.onopen?.();
     }

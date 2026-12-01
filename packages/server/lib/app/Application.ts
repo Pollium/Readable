@@ -9,6 +9,7 @@ import { ApiError } from '@pollium/readable-contracts/http';
 import { LogLevel, logger } from './logger';
 import { broadcast } from '../events/Broadcast';
 import { closeTransport } from '../events/transports';
+import { configure, isConfigured } from './config';
 import { registerCompression } from './compression';
 import { eventBus, registerEventGroup } from '../events/EventBus';
 import { Discovered, MountedController } from './discovery';
@@ -28,6 +29,8 @@ export interface ApplicationLog{
 }
 
 export interface ApplicationOptions extends HttpOptions{
+    // Names the app's event and relay channels when nothing called configure(), as readable() does.
+    name?: string;
     port: number;
     corsOrigins: string[];
     publicPaths?: string[];
@@ -44,6 +47,9 @@ export interface ListenTarget{
     stop(): Promise<void>;
 }
 
+// The event bus, broadcast and transport belong to the process; the last app to stop closes them.
+const running = new Set<Application>();
+
 export default class Application{
     #app!: FastifyInstance;
     #dataSource?: DataSource;
@@ -59,6 +65,8 @@ export default class Application{
     }
 
     async build({ queues: startQueues = true }: BuildOptions = {}): Promise<FastifyInstance>{
+        if(!isConfigured()) configure({ name: this.#options.name ?? 'readable', jwtSecret: null, redis: null, storage: null });
+        running.add(this);
         applyHttpOptions(this.#options);
         logger.configure({
             level: this.#options.log.level as LogLevel,
@@ -124,9 +132,12 @@ export default class Application{
         await closeGateways(this.#app);
         await this.#app.close();
         await Promise.all(this.#queues.map((queue) => queue.close()));
-        await eventBus.close();
-        await broadcast.close();
-        await closeTransport();
+        running.delete(this);
+        if(running.size === 0){
+            await eventBus.close();
+            await broadcast.close();
+            await closeTransport();
+        }
         await this.#dataSource?.destroy();
     }
 

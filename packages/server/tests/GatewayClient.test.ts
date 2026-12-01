@@ -191,10 +191,12 @@ describe('GatewayClient', () => {
         const daemon = client(url('/daemon'), { token: 'bad' });
         const errors: string[] = [];
         daemon.onError((error) => errors.push(error));
+        const statuses = statusOf(daemon);
         const asking = daemon.request('echo', { text: 'hola' });
 
         await expect(asking).rejects.toMatchObject({ message: 'Auth::Unauthorized', statusCode: 401 });
         expect(daemon.status).toBe('closed');
+        expect(statuses).toEqual(['connecting', 'closed']);
         expect(errors).toEqual(['Auth::Unauthorized']);
     });
 
