@@ -1,0 +1,114 @@
+---
+title: A web
+description: The layout of a React web on Readable, what mount() does and the Vite config it comes with.
+---
+
+The contracts already say each route's method, path, input and output, each error table and each
+gateway's frames. The web reads them from there and never writes them again: there is no `api.ts`, no
+`reload()` after a mutation and no switch that turns an error code into copy.
+
+<Files>
+  <Folder name="web" defaultOpen>
+    <File name="package.json" />
+    <File name="tsconfig.json" />
+    <File name="vite.config.ts" />
+    <File name="index.html" />
+    <Folder name="src" defaultOpen>
+      <File name="main.tsx" />
+      <Folder name="modules" defaultOpen>
+        <Folder name="notes" defaultOpen>
+          <Folder name="pages" defaultOpen>
+            <Folder name="guest"><File name="…" /></Folder>
+            <Folder name="protected"><File name="…" /></Folder>
+            <Folder name="public"><File name="…" /></Folder>
+          </Folder>
+          <Folder name="components"><File name="…" /></Folder>
+          <Folder name="hooks"><File name="…" /></Folder>
+        </Folder>
+      </Folder>
+    </Folder>
+  </Folder>
+</Files>
+
+| Folder | Holds |
+|---|---|
+| `pages/guest/` | pages only a signed-out visitor sees |
+| `pages/protected/` | pages only a signed-in user sees |
+| `pages/public/` | pages anyone sees |
+| `components/`, `hooks/`, `i18n/`, `utils/` | what the module's pages use |
+
+The web depends on `react`, `react-dom`, `react-router-dom`, `typia` and `@pollium/readable-react`, and its
+`tsconfig.json` is `{ "extends": "@pollium/readable-react/tsconfig.json" }`.
+
+## Mounting
+
+```tsx title="src/main.tsx"
+import { mount } from '@pollium/readable-react/app/mount';
+import ConsoleLayout from '@/app/layouts/ConsoleLayout';
+import { appCopy } from '@/shared/i18n/errors';
+
+mount({
+    name: 'condor',
+    apiUrl: import.meta.env.VITE_API_URL,
+    pages: import.meta.glob('/src/modules/*/pages/**/{index,layout}.tsx'),
+    layout: ConsoleLayout,
+    signIn: '/entrar',
+    copy: appCopy
+});
+```
+
+| Option | What it does |
+|---|---|
+| `name` | names the session in `localStorage`: `<name>.session` |
+| `apiUrl` | the API's base url; blank or unset is `<origin>/api`. A function is read on every call |
+| `pages` | the page files, from `import.meta.glob`; Vite resolves them when it builds |
+| `meta` | every page's meta, from `import.meta.glob(..., { import: 'meta', eager: true })`: see [Pages](/docs/web/pages#meta) |
+| `layout` | the frame around every protected page, with an `<Outlet />` |
+| `frame` | the frame around every tier and `notFound`, inside the router: an error boundary, chrome, context menus, the title from `usePageMeta()` |
+| `notFound` | the page for a path no page answers; unknown paths go to `home` without it |
+| `pending` | what shows while a page or a layout loads, a skeleton; nothing when unset |
+| `signIn`, `home` | where a guest is sent (`/sign-in`), and where a signed-in user is (`/`) |
+| `guards` | the app's own checks of each tier: see [Pages](/docs/web/pages#guards) |
+| `boot` | runs before the app first draws: an async sign-in, a local stack starting; `booting` shows meanwhile, `pending` when unset |
+| `copy` | the app's error copy: see [Errors](/docs/web/errors) |
+| `sessionKey`, `legacyKeys` | the `localStorage` key of the session, and old keys a token is moved from |
+| `timeoutMs` | how long a call may take before it fails with `Network::Timeout`; `0`, the default, is no limit |
+| `credentials` | fetch's `credentials` for every call (`'include'` sends cookies); unset leaves the browser's |
+| `onRequest` | `(init, url) => void`, run before each call is sent: `init.headers['x-trace-id'] = id` |
+| `pathDefaults` | `() => ({ teamId })`, the values of path params a call leaves out |
+| `wrap` | providers around the router: `wrap: (app) => <I18nProvider i18n={i18n}>{app}</I18nProvider>` |
+| `root` | the element to render into, `#root` when unset |
+| `router` | `createBrowserRouter`'s options (`basename`, ...) and `RouterProvider`'s (`useTransitions`, `onError`) |
+
+`mount` answers the router, so the app can wrap `router.navigate`, for view transitions say. A `boot` that
+fails still lets the app draw, and its error goes where an uncaught one would.
+
+## The Vite config
+
+```ts title="vite.config.ts"
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import { readableConfig } from '@pollium/readable-react/app/vite';
+
+export default readableConfig({ plugins: [react(), tailwindcss()] }, { api: 'http://localhost:4100' });
+```
+
+`readableConfig(overrides, { api, apiPrefix, proxy, root })` from `@pollium/readable-react/app/vite` is the
+whole Vite config, on Vite 7.3 or 8:
+
+- the plugin that hands every form the validator of its endpoint's input, and typia;
+- the `@` alias for `src`, and `react` deduped;
+- `/api` proxied to `api`, `http://localhost:3000` by default, websockets included;
+- tests under `src/**/*.test.{ts,tsx}` in happy-dom, with `tests/setup.ts` when it exists.
+
+It does not import Vitest, so a web without tests does not install it. The web adds its own plugins.
+
+- The proxy takes `/api` off, for an API whose routes have no prefix. `apiPrefix: '/api'` is for an API
+  whose routes carry it: the proxy sends `/api/...` as it is, and the web's `apiUrl` is its origin.
+- `proxy: { '/socket.io': { ws: true } }` sends more paths to `api`, with Vite's proxy options.
+
+## Outside React
+
+`configure(options)` from `@pollium/readable-react/app/config` takes the options of `mount` that are not
+about drawing (`name`, `apiUrl`, `copy`, `sessionKey`, `legacyKeys`, `timeoutMs`, `credentials`, `onRequest`,
+`pathDefaults`), for a test or a web that renders by itself. `mount` calls it first.
