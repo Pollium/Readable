@@ -1,0 +1,9 @@
+# readable.pollium.io, run by Quantum as a stack sourced from this repository and rebuilt on each
+# push to main through the GitHub webhook Quantum registers.
+services:
+  docs:
+    build:
+      context: .
+      dockerfile: docs/Dockerfile
+    ports:
+      - "3000"
