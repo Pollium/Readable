@@ -1,0 +1,130 @@
+---
+title: Leave it to your LLM
+description: Readable is made for code an agent writes. Point yours at the guides, hand it these docs, and copy a prompt.
+icon: Sparkles
+---
+
+Readable decides everything an app needs that is not business logic, and every app lays out the same way.
+So an agent that has read the guides once knows where everything goes in any Readable app, and what it
+writes wrong does not compile or fails a test:
+
+- a call with the wrong path, input or output does not compile, since both sides read one contract;
+- an error code the web has no copy for does not compile;
+- a body or a form that breaks its type is refused, with no validator anyone wrote by hand;
+- a test calls a route as the web would, against a real database.
+
+## Point it at the guides
+
+Each package ships a guide for agents, versioned with the code it describes:
+
+| Guide | Covers |
+|---|---|
+| `node_modules/@pollium/readable/AGENTS.md` | the API: layout, routes, guards, errors, models, events, queues, gateways, tests |
+| `node_modules/@pollium/readable-react/AGENTS.md` | the web: pages, queries, mutations, forms, live data, session, tests |
+
+Your repository's own guide links to them and describes only your business:
+
+```md title="AGENTS.md"
+# Notes
+
+Built on Readable. Before changing the API, read `node_modules/@pollium/readable/AGENTS.md`; before
+changing the web, read `node_modules/@pollium/readable-react/AGENTS.md`. They win over anything else.
+
+- Contracts: `packages/contracts/src`, shared by both sides
+- API: `packages/api/src/modules/<module>`
+- Web: `packages/web/src/modules/<module>`
+
+## The business
+
+A note belongs to one user. A shared note is read-only for everyone else.
+```
+
+Claude Code reads `CLAUDE.md`, and one line brings the same file in:
+
+```md title="CLAUDE.md"
+@AGENTS.md
+```
+
+Codex, Cursor and most other agents read `AGENTS.md` as it is.
+
+## Hand it these docs
+
+| URL | Is |
+|---|---|
+| [`/llms.txt`](/llms.txt) | every page, with its title and description: an index to read first |
+| [`/llms-full.txt`](/llms-full.txt) | every page in one file, as Markdown |
+| `/docs/<page>.mdx` | one page as Markdown, as [`/docs/api/routes.mdx`](/docs/api/routes.mdx) |
+
+At the top of every page, **Copy Markdown** copies it, and **Open** sends it to Claude, ChatGPT or Cursor
+with a question about it.
+
+```text
+Read https://readable.pollium.io/llms-full.txt, then answer from it.
+```
+
+## Prompts
+
+Each one is meant to be pasted as it is, with the names in brackets changed.
+
+### Start an app
+
+```text
+Create a pnpm workspace for an app called [notes] on Readable, with packages/contracts,
+packages/api and packages/web, following https://readable.pollium.io/docs/quickstart.mdx.
+Use SQLite for now (DATABASE_URL=sqlite:./[notes].sqlite) and no Redis. Add an AGENTS.md
+that points at the guides in node_modules, and run the API's tests and the web's build
+before you finish.
+```
+
+### Add a module
+
+```text
+Add a [comments] module, following node_modules/@pollium/readable/AGENTS.md:
+- its routes and an error table in packages/contracts/src/[comments].ts;
+- a model, a service and a controller in packages/api/src/modules/[comments];
+- tests in packages/api/src/modules/[comments]/tests that call each route by its contract,
+  as its owner and as a stranger.
+A comment belongs to a note and to its author; only the author may delete it.
+Keep the controller to which route calls which service method.
+```
+
+### Add a page
+
+```text
+Add a page at [/notes/:noteId/comments] that lists a note's comments and adds one, following
+node_modules/@pollium/readable-react/AGENTS.md. Read the list with useQuery, add with useForm
+on the contract's endpoint, describe every error with copyFor, and draw the states with
+QueryState. Do not write fetch calls, reload after the form, or compare error codes by hand.
+```
+
+### Make it live
+
+```text
+Make the comments of a note live: add a gateway to the contracts, mount it in
+packages/api/src/modules/[comments]/gateways behind SocketAuthenticatedRoute, send
+"comment.created" to the note's room when one is created, and on the web hand that frame to
+the list query's set with useChannel. Follow both AGENTS.md guides.
+```
+
+### Move an Express route
+
+```text
+Move [routes/notes.ts] from Express to Readable, following
+node_modules/@pollium/readable/AGENTS.md: the path and the types go to the contracts, the
+logic to a service, validation to the input type, and each error to an error table. Keep
+every path, status and error the web relies on, and prove it with tests through the routes.
+```
+
+### Review a change
+
+```text
+Review the diff against node_modules/@pollium/readable/AGENTS.md and
+node_modules/@pollium/readable-react/AGENTS.md. List what does not follow them, the
+layout first, then anything the framework already does that the change does by hand.
+```
+
+## When it goes wrong
+
+The mistakes an agent makes most often are the ones in [Troubleshooting](/docs/troubleshooting): a body
+type that is not named, a path param with the wrong name, a form not written on its endpoint. Paste the
+error and that page into the conversation.
