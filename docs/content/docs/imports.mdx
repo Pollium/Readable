@@ -1,0 +1,203 @@
+---
+title: Imports
+description: Every import an app writes, by task, ready to copy.
+icon: FileCode
+---
+
+Every module has its own path, so an import says where its piece lives. These are the ones an app writes;
+the rest are what Readable uses inside.
+
+## Contracts
+
+```ts
+import { del, get, patch, post, put } from '@pollium/readable-contracts/routing';
+import type { Endpoint, InputOf, OutputOf, QueryOf } from '@pollium/readable-contracts/routing';
+import { defineErrors, AuthErrors, RequestErrors } from '@pollium/readable-contracts/errors';
+import type { ErrorCode } from '@pollium/readable-contracts/errors';
+import { gateway, SocketClose, binary } from '@pollium/readable-contracts/gateway';
+import type { ApiResponse, PageMeta, PageOf, PageQuery } from '@pollium/readable-contracts/http';
+```
+
+## The API
+
+### Boot
+
+```ts
+import 'reflect-metadata';
+import { readable } from '@pollium/readable/app/readable';
+import Application, { listen } from '@pollium/readable/app/Application';
+import { readableConfig } from '@pollium/readable/app/vite';
+import { logger } from '@pollium/readable/app/logger';
+import { traceId } from '@pollium/readable/app/trace';
+import { discoverIn, discoverModules } from '@pollium/readable/app/discovery';
+```
+
+### Routes and answers
+
+```ts
+import BaseController, { Controller, Route, Status } from '@pollium/readable/http/Controller';
+import { Paginated, RawResponse, RedirectResponse } from '@pollium/readable/http/responses';
+import { download } from '@pollium/readable/http/download';
+```
+
+### Parameters
+
+```ts
+import {
+    Body,
+    FormFields,
+    Header,
+    IdParam,
+    IdQuery,
+    Ip,
+    OptionalIdQuery,
+    OrdinalParam,
+    Pagination,
+    Param,
+    Query,
+    Reply,
+    Req,
+    UploadedFile,
+    UserAgent
+} from '@pollium/readable/http/params';
+import type { Page, UploadedFile as Upload, FormValues } from '@pollium/readable/http/params';
+import { CurrentPrincipal, CurrentUser, Owned, SessionExpiresAt, Token } from '@pollium/readable/auth/params';
+```
+
+### Guards and sessions
+
+```ts
+import {
+    AuthenticatedController,
+    AuthenticatedRoute,
+    OptionalAuthenticatedRoute,
+    ParamGuardRoute,
+    SocketAuthenticatedRoute,
+    SocketOptionalAuthenticatedRoute,
+    bearerPrincipal
+} from '@pollium/readable/auth/guards';
+import { Middleware, RateLimit, chain } from '@pollium/readable/http/middleware';
+import type { MiddlewareFn } from '@pollium/readable/http/middleware';
+import { JWTService, sessionCutoffs } from '@pollium/readable/auth/sessions';
+import type { Principal } from '@pollium/readable/auth/sessions';
+import { PasswordService, answersChallenge } from '@pollium/readable/auth/credentials';
+import { SecretCipher } from '@pollium/readable/auth/secrets';
+```
+
+### Errors
+
+```ts
+import { databaseErrorOf } from '@pollium/readable/app/error-answers';
+import { ConnectionWaitError } from '@pollium/readable/app/errors';
+```
+
+The error tables of an app live in its contracts, and so does `defineErrors`.
+
+### Models
+
+```ts
+import { Column, Entity } from 'typeorm';
+import { BaseModel, Fk, Hidden, JsonColumn, uuidv7 } from '@pollium/readable/database/models';
+import {
+    advisoryLock,
+    countPerDay,
+    findOrThrow,
+    isUniqueViolation,
+    nextPosition,
+    recentDates,
+    tableRef
+} from '@pollium/readable/database/queries';
+import { createDataSource } from '@pollium/readable/database/data-source';
+```
+
+### Events and queues
+
+```ts
+import { DefineEventGroup, Event, eventBus } from '@pollium/readable/events/EventBus';
+import { broadcast } from '@pollium/readable/events/Broadcast';
+import { useTransport } from '@pollium/readable/events/transports';
+import BaseQueue from '@pollium/readable/queues/BaseQueue';
+import QueueProducer from '@pollium/readable/queues/QueueProducer';
+```
+
+### Gateways
+
+```ts
+import BaseGateway, {
+    Bytes,
+    Channel,
+    Connection,
+    OnConnect,
+    OnDisconnect,
+    OnMessage,
+    OnShutdown,
+    Payload,
+    Socket,
+    closeGateways
+} from '@pollium/readable/gateway/Gateway';
+import { GatewayClient } from '@pollium/readable/gateway/client';
+```
+
+### Tools
+
+```ts
+import { objectStorage } from '@pollium/readable/storage/ObjectStorage';
+import { ServiceClient, ServiceKeyRoute, isNotFound } from '@pollium/readable/http/call';
+import { DefineToolGroup, Tool, ToolAccess, getToolGroup, getTools } from '@pollium/readable/tools/ToolGroup';
+import type { ToolContext } from '@pollium/readable/tools/ToolGroup';
+import { createOrgContext } from '@pollium/readable/http/org-context';
+import { abortScope } from '@pollium/readable/app/abort';
+```
+
+### Testing
+
+```ts
+import { useApp } from '@pollium/readable/testing/harness';
+import { authHeader, expectError, request, route } from '@pollium/readable/testing/request';
+import { memoryRateLimitStore, rateLimitStore } from '@pollium/readable/testing/rate-limit';
+```
+
+## The web
+
+### Mounting and pages
+
+```ts
+import { mount } from '@pollium/readable-react/app/mount';
+import { configure } from '@pollium/readable-react/app/config';
+import { readableConfig } from '@pollium/readable-react/app/vite';
+import { pageList, pageMeta, usePageMeta } from '@pollium/readable-react/pages/meta';
+import type { PageMeta } from '@pollium/readable-react/pages/meta';
+import { recheckGuards } from '@pollium/readable-react/pages/guards';
+import { prefetchPage } from '@pollium/readable-react/pages/prefetch';
+```
+
+### Data
+
+```ts
+import { fetchQuery, prefetch, useQuery } from '@pollium/readable-react/query/useQuery';
+import { useQueries } from '@pollium/readable-react/query/useQueries';
+import { usePages } from '@pollium/readable-react/query/usePages';
+import { invalidate, markStale, useMutation } from '@pollium/readable-react/query/useMutation';
+import { clearData, getData, removeData, setData, updateData } from '@pollium/readable-react/query/data';
+import { call } from '@pollium/readable-react/http/call';
+import { upload } from '@pollium/readable-react/http/upload';
+```
+
+### Screens
+
+```ts
+import { QueryState } from '@pollium/readable-react/states/QueryState';
+import { useOnline } from '@pollium/readable-react/states/useOnline';
+import { copyFor, describeError } from '@pollium/readable-react/errors/copy';
+import type { AppCopy } from '@pollium/readable-react/errors/copy';
+import { ApiError } from '@pollium/readable-react/http/ApiError';
+import { useForm } from '@pollium/readable-react/forms/useForm';
+```
+
+### Live data and the session
+
+```ts
+import { useChannel } from '@pollium/readable-react/live/useChannel';
+import { channels } from '@pollium/readable-react/live/SocketChannel';
+import { session, useSession } from '@pollium/readable-react/session/session';
+```

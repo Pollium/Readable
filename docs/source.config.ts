@@ -12,5 +12,8 @@ export const docs = defineDocs({
 });
 
 export default defineConfig({
-    mdxOptions: { remarkPlugins: [remarkMdxMermaid] }
+    mdxOptions: {
+        remarkPlugins: [remarkMdxMermaid],
+        remarkNpmOptions: { persist: { id: 'package-manager' } }
+    }
 });

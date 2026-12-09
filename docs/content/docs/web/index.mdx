@@ -7,6 +7,18 @@ The contracts already say each route's method, path, input and output, each erro
 gateway's frames. The web reads them from there and never writes them again: there is no `api.ts`, no
 `reload()` after a mutation and no switch that turns an error code into copy.
 
+## Install
+
+```npm
+npm i @pollium/readable-react @pollium/readable-contracts react react-dom react-router-dom typia
+```
+
+```npm
+npm i -D vite @vitejs/plugin-react typescript @types/react @types/react-dom
+```
+
+## Where everything goes
+
 <Files>
   <Folder name="web" defaultOpen>
     <File name="package.json" />
@@ -37,8 +49,7 @@ gateway's frames. The web reads them from there and never writes them again: the
 | `pages/public/` | pages anyone sees |
 | `components/`, `hooks/`, `i18n/`, `utils/` | what the module's pages use |
 
-The web depends on `react`, `react-dom`, `react-router-dom`, `typia` and `@pollium/readable-react`, and its
-`tsconfig.json` is `{ "extends": "@pollium/readable-react/tsconfig.json" }`.
+Its `tsconfig.json` is `{ "extends": "@pollium/readable-react/tsconfig.json" }`.
 
 ## Mounting
 

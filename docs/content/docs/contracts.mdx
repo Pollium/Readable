@@ -1,11 +1,16 @@
 ---
 title: Contracts
 description: The routes, error tables and gateways an API and its web share, written once in their own package.
+icon: ScrollText
 ---
 
 An app keeps its contracts in a package of its own, `@app/contracts`, that the API and the web both
 import. It holds types and a few plain objects, nothing that runs on one side only. Readable's own
 building blocks for it come from `@pollium/readable-contracts`.
+
+```npm
+npm i @pollium/readable-contracts
+```
 
 ```ts title="contracts/src/issues.ts"
 import { del, get, patch, post } from '@pollium/readable-contracts/routing';

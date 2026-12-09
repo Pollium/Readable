@@ -1,12 +1,18 @@
 ---
 title: Introduction
 description: Readable is the framework behind Pollium's APIs and the webs that call them.
+icon: BookOpen
 ---
 
 AI writes more code today than anyone can stop to read. If every line still needs a human to follow it,
 that human is the bottleneck. Readable makes the code an API needs small and decided in advance, so what
 is left to read is the business logic. Every app lays out the same way, so you know where everything is in
 a codebase you have never opened.
+
+<Callout title="Working with an agent?">
+The guides for agents ship with the packages, and every page here is Markdown at its own url. See
+[Leave it to your LLM](/docs/llm) for what to add to your `AGENTS.md`, and prompts to copy.
+</Callout>
 
 ## Three packages
 
@@ -245,7 +251,9 @@ component reading the list shares one request, the update refreshes the list on 
 
 <Cards>
   <Card title="Quickstart" href="/docs/quickstart" description="A contracts package, an API on SQLite and a web that lists, adds and deletes notes." />
+  <Card title="Leave it to your LLM" href="/docs/llm" description="The guides your agent reads, these docs as Markdown, and prompts to copy." />
   <Card title="Contracts" href="/docs/contracts" description="Routes, error tables and gateways: what the API and the web share." />
   <Card title="The API" href="/docs/api" description="Where every file goes, how a route is mounted and how the app boots." />
   <Card title="The web" href="/docs/web" description="Pages, queries, mutations, forms and live data, typed by the contracts." />
+  <Card title="Imports" href="/docs/imports" description="Every import an app writes, by task, ready to copy." />
 </Cards>
