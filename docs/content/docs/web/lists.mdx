@@ -1,0 +1,52 @@
+---
+title: Lists in pages
+description: usePages reads a paginated endpoint a page at a time, and keeps every loaded page in step with the API.
+---
+
+```tsx
+import { usePages } from '@pollium/readable-react/query/usePages';
+
+const issues = usePages(issueRoutes.list, { path: { projectId }, query: { status } }, { limit: 20 });
+
+<IssueList issues={issues.items} />
+{issues.hasMore && <LoadMore onPress={issues.loadMore} busy={issues.loadingMore} />}
+```
+
+`usePages(endpoint, target, options)` reads an endpoint that answers `PageOf<T>`, asking `limit` items at a
+time, 50 by default, with `limit` and `offset`. On the API, the route answers `new Paginated(items, page,
+total)`: see [Routes](/docs/api/routes#pagination).
+
+| Field | Is |
+|---|---|
+| `items` | the items of every loaded page |
+| `data` | the same, `null` until the first page lands, so `QueryState` takes it |
+| `total`, `hasMore` | how many items the API has, and whether a page is left |
+| `meta` | the meta of the last page loaded, `null` until the first lands |
+| `loadMore()` | asks for the next page |
+| `loading`, `loadingMore`, `fetching` | the first page, a later page, any request on its way |
+| `error` | the failure of the last page asked |
+| `reload()` | asks every loaded page again |
+| `set((items) => next)` | changes the loaded items |
+
+- `meta` is the last page's, the one `total` and `hasMore` come from, so it is the API's latest word. An
+  endpoint answering `PageOf<Issue, { columns: Column[] }>` types it `PageMeta<{ columns: Column[] }>`, so
+  `issues.meta?.columns` is typed.
+- A typed query leaves out `limit` and `offset`, which `usePages` sets.
+- The next page starts where the API said the first one ends, its `meta.limit`, so a limit the API lowered
+  skips nothing.
+- A page that fails keeps the pages before it and sets `error`; `loadMore` asks for it again.
+
+## In step with the API
+
+Each page is an ordinary answer, at its own `limit` and `offset`. So a mutation on its branch refreshes
+every loaded page, and the [cached data](/docs/web/cached-data) functions reach every page.
+
+- Components reading the same list share its pages while one of them is on screen. A list opened again
+  starts from its first page, read from memory, and `loadMore` reads the next ones from memory while they
+  are fresh.
+- `set((items) => [created, ...items])` cuts the new items into the loaded pages again, and `total` moves by
+  the difference, so each page holds what the API would answer at its offset. What no longer fits is on the
+  next page the API has.
+
+It waits and is kept apart as `useQuery` is, and takes its options but `select` and `pollMs`. It keeps its
+pages and `items` the same from one render to the next while nothing in them changes.

@@ -1,5 +1,5 @@
 {
   "title": "The web",
   "icon": "AppWindow",
-  "pages": ["index", "pages", "---Data---", "queries"]
+  "pages": ["index", "pages", "---Data---", "queries", "lists"]
 }
