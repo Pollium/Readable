@@ -1,0 +1,117 @@
+---
+title: Pages
+description: How a page file becomes a route, the three tiers, layouts, page meta and the guards an app adds.
+---
+
+A page is the default export of an `index.tsx`, and its folder is its path:
+
+| File | Path |
+|---|---|
+| `modules/notes/pages/protected/index.tsx` | `/` |
+| `modules/notes/pages/protected/notes/[noteId]/index.tsx` | `/notes/:noteId` |
+| `modules/ai/pages/protected/ai/[[conversationId]]/index.tsx` | `/ai` and `/ai/:conversationId` |
+| `modules/auth/pages/guest/signIn/index.tsx` | `/sign-in` |
+| `modules/notes/pages/protected/notes/layout.tsx` | the frame of `/notes` and of every page below it |
+
+- A folder named in camelCase is a path in kebab-case: `signIn` is `sign-in`.
+- `[name]` is a param, which the page reads with `useParams()`; `[[name]]` is an optional one.
+- Every page loads when it is first opened, in its own chunk. `prefetchPage(path)` from
+  `@pollium/readable-react/pages/prefetch` loads it before, for a link the user is about to follow.
+- Two pages at the same path of a tier stop the app at boot with `Page::DuplicatePath`. A page in an
+  optional folder is at both of its paths, so `ai/index.tsx` beside `ai/[[conversationId]]` is a duplicate.
+- One component at several paths is a page file at each that re-exports it:
+  `export { default } from '@/modules/canvas/components/CanvasPage';`.
+
+## Tiers
+
+| Tier | Who sees it |
+|---|---|
+| `public` | anyone |
+| `guest` | a signed-out visitor; a signed-in user is sent to `next`, or `home` |
+| `protected` | a signed-in user; a guest is sent to `signIn?next=<where they were going>`, and back there once the session starts |
+
+`mount({ layout })` frames every protected page, and `mount({ frame })` every tier and `notFound`.
+
+## Layouts
+
+A `layout.tsx` frames every page of its tier in its folder and the folders below it, from any module, with
+an `<Outlet />` where the page goes:
+
+```tsx title="src/modules/notes/pages/protected/notes/layout.tsx"
+import { Outlet } from 'react-router-dom';
+
+export default function NotesLayout(){
+    return (
+        <div className="notes">
+            <NotesSidebar />
+            <Outlet />
+        </div>
+    );
+}
+```
+
+A layout in a folder below another sits inside it, and a page is framed by the deepest layout that holds it.
+
+## Meta
+
+A page may carry meta: a title, a nav entry, what it needs. The app gives `PageMeta` its shape once, and each
+page sets it in a `meta.ts` beside its `index.tsx`:
+
+```ts title="src/app/page-meta.ts"
+declare module '@pollium/readable-react/pages/meta'{
+    interface PageMeta{
+        title?: string;
+        nav?: 'main' | 'settings';
+        permissions?: Permission[];
+    }
+}
+```
+
+```ts title="src/modules/keys/pages/protected/dashboard/keys/meta.ts"
+import { PageMeta } from '@pollium/readable-react/pages/meta';
+
+export const meta: PageMeta = { title: 'Secret keys', nav: 'settings', permissions: ['team-secret-key:read'] };
+```
+
+```tsx title="src/main.tsx"
+mount({
+    ...,
+    meta: import.meta.glob('/src/modules/*/pages/**/meta.ts', { import: 'meta', eager: true })
+});
+```
+
+- `pageList()` from `@pollium/readable-react/pages/meta` lists every page as `{ tier, path, meta }`, for a nav, without loading any of them.
+- `pageMeta(path)` is the meta of the page a path opens.
+- `usePageMeta()` is the open page's, in the page and in every frame above it.
+
+`export const meta` in the `index.tsx` itself works too, with the glob of the `index.tsx` files, but Vite then
+puts every page in the first bundle: a module imported eagerly is never split out.
+
+## Guards
+
+A tier's `guards` run in order whenever one of its pages opens, and the first that names a path sends the
+user there. Readable's own check comes first, so the protected tier's guards always see a session.
+
+```tsx
+mount({
+    ...,
+    guards: {
+        protected: [
+            () => hasTeam() ? null : '/onboarding',
+            async ({ meta }) => await canAll(meta?.permissions) ? null : '/dashboard'
+        ],
+        public: [() => backend() === null ? '/connect' : null]
+    }
+});
+```
+
+- A guard gets `{ tier, path, search, params, meta, session }`, `meta` being the opening page's, and answers
+  a path, or `null` to let the user through.
+- A guard that answers a promise shows `pending` until it settles; one that fails, or throws, reaches the
+  route's error boundary.
+- A path a guard names for the page the user is already on lets them stay, so `/onboarding` cannot send
+  itself to `/onboarding`.
+- Guards run again on every navigation and when the session changes. `recheckGuards()` from
+  `@pollium/readable-react/pages/guards` runs them again when something else they read changes, a team
+  deleted say.
+- A guard may run more than once for one page, so it reads and does not act.
