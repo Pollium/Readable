@@ -1,0 +1,125 @@
+---
+title: Errors
+description: How an API refuses, which code and status each refusal answers, and what happens to an error nobody expected.
+---
+
+An API refuses by throwing. The error's code goes to the caller, the same code the web describes, and
+its status is the answer's.
+
+## Error tables
+
+An error table lives in the [contracts](/docs/contracts#errors), and the table throws its own errors:
+
+```ts title="contracts/src/notes.ts"
+export const NoteErrors = defineErrors({ domain: 'Note', causes: { NotFound: 404, Locked: 409 } });
+```
+
+```ts title="src/modules/notes/services/Note.ts"
+async archive(note: Note){
+    if(note.lockedBy !== null) throw NoteErrors.Locked();
+    ...
+}
+
+get(ownerId: string, id: string): Promise<Note>{
+    return findOrThrow(Note, { id, ownerId }, NoteErrors.NotFound);
+}
+```
+
+An error from a table is answered with its status and its code:
+
+```json
+{ "error": "Note::Locked" }
+```
+
+`NoteErrors.Locked('x')` answers `Note::Locked:x`. The web keys its copy by the code without the detail,
+so a detail never needs copy of its own.
+
+## Errors nobody threw on purpose
+
+An error that does not come from a table goes, in order, through:
+
+<Steps>
+<Step>
+
+**`readable({ mapError })`**, which returns a `RuntimeError` to answer with, or `undefined` to leave it:
+
+```ts
+listen(readable({
+    mapError: (error) => error instanceof StripeCardError ? BillingErrors.CardDeclined(error.code) : undefined
+}));
+```
+
+</Step>
+<Step>
+
+**The database's constraints**, on Postgres and SQLite alike:
+
+| Violation | Answer |
+|---|---|
+| a unique or primary key | `409 Database::UniqueViolation` |
+| a foreign key | `409 Database::ForeignKeyViolation` |
+| a not null | `400 Database::NotNullViolation` |
+
+`databaseErrorOf(error)` from `@pollium/readable/app/error-answers` tells them apart, for a service that
+turns one into a code of its own. `isUniqueViolation(error)` from `@pollium/readable/database/queries`
+answers whether an error is the first.
+
+</Step>
+<Step>
+
+**A request Fastify or a plugin could not read**:
+
+| Request | Answer |
+|---|---|
+| bad JSON | `400 Request::Malformed` |
+| over the body limit | `413 Request::BodyTooLarge` |
+| a content type with no parser | `415 Request::UnsupportedMediaType` |
+
+</Step>
+<Step>
+
+**Anything still left** is logged with its stack and its trace id, and answered `500 { error:
+'Server::Internal' }`, without its text.
+
+</Step>
+</Steps>
+
+A request no route answers is `404 { error: 'Request::NotFound' }`. Readable sets the app's not-found
+handler, so a plugin that serves a fallback, a web app's `index.html` say, registers its own under a prefix
+in an encapsulated plugin.
+
+## Field errors
+
+A body or a query that does not match its type is `400 Request::ValidationFailed`, with an error per field:
+
+```json
+{ "error": "Request::ValidationFailed", "errors": { "title": "Required", "email": "Invalid email" } }
+```
+
+The web puts each one on its field: see [Forms](/docs/web/forms).
+
+## Readable's own codes
+
+| Code | Status | When |
+|---|---|---|
+| `Auth::Unauthorized` | 401 | a route that needs a session got no token |
+| `Auth::InvalidToken` | 401 | the token did not verify, expired or was cut off |
+| `Request::InvalidId` | 400 | an id param that is not a UUID, or what `ids` accepts |
+| `Request::InvalidPagination` | 400 | a limit, offset or page that is not a whole number in range |
+| `Request::ValidationFailed` | 400 | a body, query or upload that does not match its type |
+| `Request::FileMissing` | 400 | no file for an upload's field |
+| `Request::FileTooLarge` | 413 | a file over its `maxBytes` |
+| `Request::NotFound` | 404 | no route answers the path |
+| `Request::Malformed` | 400 | a body that could not be read |
+| `Request::BodyTooLarge` | 413 | a body over the route's limit |
+| `Request::UnsupportedMediaType` | 415 | a content type with no parser |
+| `RateLimit::TooManyRequests` | 429 | a hit past a route's `@RateLimit` |
+| `Database::UniqueViolation` | 409 | a unique or primary key violation |
+| `Database::ForeignKeyViolation` | 409 | a foreign key violation |
+| `Database::NotNullViolation` | 400 | a not null violation |
+| `Server::Internal` | 500 | anything else |
+
+The web's copy must describe every code of `AuthErrors`, `RateLimitErrors`, `RequestErrors` and
+`ServerErrors`. It may describe those of `DatabaseErrors` and `RequestProtocolErrors`, from
+`Request::NotFound` to `Request::UnsupportedMediaType`; without copy, they read as `unknown`. See
+[Errors on the web](/docs/web/errors).
