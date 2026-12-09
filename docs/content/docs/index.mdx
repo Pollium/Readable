@@ -21,7 +21,7 @@ its contract names and validates the body against the contract's type. The web c
 the same types, and describes the same error codes.
 
 ```mermaid
-flowchart LR
+flowchart TB
     C["@app/contracts<br/>routes · errors · gateways"]
     C --> A["@app/api<br/>@pollium/readable"]
     C --> W["@app/web<br/>@pollium/readable-react"]

@@ -24,7 +24,7 @@ answers the endpoint's output. `onSuccess(data)` runs after it succeeds.
 After it succeeds, a mutation refreshes every query on its branch of the path:
 
 ```mermaid
-flowchart TD
+flowchart LR
     P["/projects"] --> P1["/projects/1"]
     P1 --> I["/projects/1/issues"]
     I --> I9["/projects/1/issues/9"]
