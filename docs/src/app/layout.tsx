@@ -6,7 +6,8 @@ import type { Metadata } from 'next';
 const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-    metadataBase: new URL('https://readable.pollium.io')
+    metadataBase: new URL('https://readable.pollium.io'),
+    title: { default: 'Readable', template: '%s | Readable' }
 };
 
 export default function Layout({ children }: LayoutProps<'/'>){
