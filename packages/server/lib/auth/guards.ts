@@ -37,7 +37,7 @@ export const OptionalAuthenticatedRoute: MiddlewareFn = async (req) => {
 export abstract class AuthenticatedController extends BaseController{}
 
 export const ParamGuardRoute = (param: string, assert: MembershipAssertion): MiddlewareFn => async (req, reply) => {
-    await AuthenticatedRoute(req, reply);
+    if(req.principal === undefined) await AuthenticatedRoute(req, reply);
     const scopeId = parseId((req.params as Record<string, string | undefined>)[param]);
     await assert(scopeId, principalId(req));
 };

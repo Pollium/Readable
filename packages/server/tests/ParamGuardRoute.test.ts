@@ -1,7 +1,7 @@
 import BaseController, { Route } from '../lib/http/Controller';
 import { RuntimeError } from '../lib/app/errors';
 import { Middleware } from '../lib/http/middleware';
-import { ParamGuardRoute } from '../lib/auth/guards';
+import { AuthenticatedController, ParamGuardRoute } from '../lib/auth/guards';
 import { JWTService, sessionCutoffs } from '../lib/auth/sessions';
 import { configure } from '../lib/app/config';
 import Fastify from 'fastify';
@@ -24,9 +24,17 @@ class TeamController extends BaseController{
     }
 }
 
-const visit = async (headers: Record<string, string>) => {
+class SignedInTeamController extends AuthenticatedController{
+    @Route('/teams/:teamId')
+    @Middleware(ParamGuardRoute('teamId', assertMember))
+    show(){
+        return { reached: true };
+    }
+}
+
+const visit = async (headers: Record<string, string>, controller: BaseController = new TeamController()) => {
     const app = Fastify();
-    await new TeamController().register(app, '');
+    await controller.register(app, '');
     const res = await app.inject({ method: 'GET', url: `/teams/${TEAM_ID}`, headers });
     await app.close();
 
@@ -72,5 +80,23 @@ describe('ParamGuardRoute on its own', () => {
 
         expect(res.statusCode).toBe(401);
         expect(res.json()).toMatchObject({ message: 'Auth::Unauthorized' });
+    });
+
+    it('checks the session once on a controller that already signed the caller in', async () => {
+        const cutoffOf = vi.spyOn(sessionCutoffs, 'cutoffOf').mockResolvedValue(null);
+
+        const res = await visit({ authorization: `Bearer ${jwt.sign(MEMBER)}` }, new SignedInTeamController());
+
+        expect(res.statusCode).toBe(200);
+        expect(cutoffOf).toHaveBeenCalledTimes(1);
+    });
+
+    it('still refuses a stranger on a controller that already signed the caller in', async () => {
+        vi.spyOn(sessionCutoffs, 'cutoffOf').mockResolvedValue(null);
+
+        const res = await visit({ authorization: `Bearer ${jwt.sign(STRANGER)}` }, new SignedInTeamController());
+
+        expect(res.statusCode).toBe(403);
+        expect(res.json()).toMatchObject({ message: 'Team::NotAMember' });
     });
 });
