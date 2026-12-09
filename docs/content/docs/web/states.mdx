@@ -1,0 +1,44 @@
+---
+title: States
+description: QueryState tells a query's states apart, loading, failed, stale, empty and done, and draws none of them itself.
+---
+
+```tsx
+import { QueryState } from '@pollium/readable-react/states/QueryState';
+
+<QueryState
+    query={list}
+    loading={<RowsSkeleton />}
+    failed={(error, retry) => <ErrorState title={issueCopy(error)} onRetry={retry} />}
+    stale={(error, retry) => <RefreshFailed onRetry={retry} />}
+    empty={<EmptyState title={copy.empty} />}
+>
+    {(issues) => <IssueTable issues={issues} />}
+</QueryState>
+```
+
+`QueryState` takes any `{ data, loading, error, reload }`: a query, a list from `usePages`, or an app's own
+hook.
+
+| Prop | Shows |
+|---|---|
+| `loading` | until the first answer lands; with `reloading`, on every reload too |
+| `reloading` | `true` shows `loading` while a reload asks, instead of the data |
+| `failed(error, retry)` | when the query failed and has no data |
+| `stale(error, retry)` | after the data, when a reload failed and the last answer is still on screen |
+| `empty` | for an empty list, or a page with no items; `isEmpty(data)` decides for anything else |
+| `children(data)` | the data |
+
+A web wraps it once with its own looks, its skeletons, error states and empty states, and uses that wrapper
+everywhere, so every screen tells its states apart the same way.
+
+## Offline
+
+```ts
+import { useOnline } from '@pollium/readable-react/states/useOnline';
+
+const online = useOnline();
+```
+
+`useOnline()` follows the browser going offline and back. A call made while offline fails as a network
+error, which the app's copy describes as `offline`.

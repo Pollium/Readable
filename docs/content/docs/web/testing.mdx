@@ -1,0 +1,40 @@
+---
+title: Testing
+description: Testing a web's pages and hooks in happy-dom, with fetch and WebSocket stubbed as the API answers.
+---
+
+`readableConfig` runs tests under `src/**/*.test.{ts,tsx}` in happy-dom, with `tests/setup.ts` first when it
+exists. A test renders a page or a hook with `@testing-library/react`, so the web adds `vitest`,
+`happy-dom` and `@testing-library/react` to its dev dependencies.
+
+```ts title="tests/setup.ts"
+import { beforeEach } from 'vitest';
+import { configure } from '@pollium/readable-react/app/config';
+
+beforeEach(() => configure({ name: 'notes', apiUrl: 'http://api.test' }));
+```
+
+```tsx title="src/modules/notes/tests/Notes.test.tsx"
+import { expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import Notes from '../pages/public/index';
+
+it('lists the notes the API answers', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: [{ id: '1', title: 'First', body: '' }] })));
+
+    render(<MemoryRouter><Notes /></MemoryRouter>);
+
+    expect(await screen.findByText('First')).toBeTruthy();
+});
+```
+
+- Stub `fetch` with `vi.stubGlobal` and answer `{ data }` as the API does, or `{ error }` with its status for
+  a refusal.
+- Stub `WebSocket` the same way for a gateway, with `onopen`, `onmessage`, `onclose`, `send`, `close` and
+  `readyState`. A binary frame arrives as an `ArrayBuffer` and is sent as a `Uint8Array`.
+- Stub `XMLHttpRequest` for an upload.
+- `clearData()` between tests keeps one test's answers from reaching the next.
+
+On Node 25, a test that reads `localStorage` gets Node's own. `readableConfig` starts the test workers with
+`--no-experimental-webstorage`; a web that writes its own Vite config needs the same.

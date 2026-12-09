@@ -1,0 +1,105 @@
+---
+title: Models
+description: Entities on TypeORM's Active Record, the columns Readable adds, and the queries every app writes again.
+---
+
+A model is a TypeORM entity, the default export of a file in `models/`. Discovery hands every one to
+TypeORM, so there is no list of entities to keep.
+
+```ts title="src/modules/notes/models/Note.ts"
+import { Column, Entity } from 'typeorm';
+import { BaseModel, Fk, Hidden, JsonColumn } from '@pollium/readable/database/models';
+
+@Entity()
+export default class Note extends BaseModel{
+    @Column()
+    title!: string;
+
+    @Fk('User', { onDelete: 'CASCADE' })
+    ownerId!: string;
+
+    @JsonColumn({ default: [] })
+    tags!: string[];
+
+    @Hidden()
+    @Column()
+    shareSecret!: string;
+}
+```
+
+## What `BaseModel` gives
+
+- `id`, a UUIDv7: made in the process when the entity is created, and Postgres 18's `uuidv7()` as the
+  column's default.
+- `createdAt` and `updatedAt`, set by TypeORM.
+- Active Record: `Note.findOneBy({ id })`, `Note.create({ ... }).save()`, `note.remove()`.
+- `toJSON()`, which leaves out every `@Hidden()` column, so a model can be a handler's answer as it is.
+
+`uuidv7()` and `NIL_UUID` are exported beside it, for an id made before its entity.
+
+## Columns
+
+| Decorator | Adds |
+|---|---|
+| `@Fk('User', { onDelete, nullable })` on `ownerId` | the `uuid` column and a many-to-one `owner` relation to `User` |
+| `@Hidden()` | keeps the column out of every answer |
+| `@JsonColumn(options)` | `jsonb` on Postgres and `simple-json` on SQLite, read from `DATABASE_URL` when the model's file is imported |
+
+A field `@Fk` decorates names its relation: `ownerId` is `owner`. Any other TypeORM decorator works as it
+does without Readable.
+
+## Queries
+
+`@pollium/readable/database/queries` holds what every app writes again, on Postgres and SQLite alike:
+
+| Function | Does |
+|---|---|
+| `findOrThrow(Model, where, Errors.NotFound)` | the entity, or throws the error |
+| `isUniqueViolation(error)` | whether an error is a unique or primary key violation |
+| `nextPosition(Model, scope)` | one past the highest `position` in `scope`, or `0` |
+| `advisoryLock(manager, namespace, key)` | a transaction lock on `key`, on Postgres |
+| `countPerDay(Model, 'createdAt', days)` | `{ date, count }` for each of the last `days` days, today included |
+| `recentDates(manager, days)` | the last `days` dates, as `YYYY-MM-DD` |
+| `tableRef(manager, Model)` | the quoted table, its primary key and `column(property)`, for raw SQL |
+
+```ts
+async create(ownerId: string, input: CreateNoteInput): Promise<Note>{
+    try{
+        return await Note.create({ ...input, ownerId }).save();
+    }catch(error){
+        if(isUniqueViolation(error)) throw NoteErrors.TitleTaken();
+        throw error;
+    }
+}
+```
+
+A unique violation nobody catches is answered `409 Database::UniqueViolation`; catching it gives the web a
+code of the domain's own to describe.
+
+## Schema
+
+`DATABASE_SYNCHRONIZE` is on unless it is `false`, so TypeORM keeps the tables in step with the models on
+every boot.
+
+- With synchronize on, a column whose type changes is dropped and added again, and every row loses its
+  value.
+- `createdAt` and `updatedAt` are `timestamp`. An app whose tables already hold `timestamptz` passes
+  `readable({ timestamptz: true })`, and never drops it.
+- `readable({ migrations: { migrations, tableName } })` hands TypeORM the app's migrations, for an app that
+  turns synchronize off. Readable registers them, and the app runs them.
+- `DATABASE_SCHEMA` puts the tables in a Postgres schema other than `public`, as each test pool does.
+
+On SQLite, a few of these work otherwise: see [SQLite](/docs/api/sqlite).
+
+## Transactions
+
+```ts
+await Note.getRepository().manager.transaction(async (manager) => {
+    await advisoryLock(manager, 1, roadmapId);
+    const position = await nextPosition(Step, { roadmapId });
+    await manager.save(Step.create({ roadmapId, position, title }));
+});
+```
+
+Inside a transaction, query through the manager it hands you. `app.dataSource` is the app's `DataSource`,
+and `afterDatabase(dataSource)` receives it once it is open.

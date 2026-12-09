@@ -1,0 +1,486 @@
+---
+title: Quickstart
+description: A contracts package, an API on SQLite and a web that lists, adds and deletes notes.
+---
+
+This page builds a notes app in a pnpm workspace with three packages. The API runs on SQLite, with no
+Postgres or Redis to start, and the web proxies `/api` to it in development.
+
+<Files>
+  <Folder name="notes" defaultOpen>
+    <File name="package.json" />
+    <File name="pnpm-workspace.yaml" />
+    <Folder name="packages" defaultOpen>
+      <Folder name="contracts" defaultOpen>
+        <File name="src/notes.ts" />
+      </Folder>
+      <Folder name="api" defaultOpen>
+        <File name="vite.config.ts" />
+        <File name="src/server.ts" />
+        <File name="src/modules/notes/controllers/Note.ts" />
+        <File name="src/modules/notes/models/Note.ts" />
+        <File name="src/modules/notes/services/Note.ts" />
+        <File name="src/modules/notes/tests/Note.test.ts" />
+        <File name="tests/setup.ts" />
+      </Folder>
+      <Folder name="web" defaultOpen>
+        <File name="vite.config.ts" />
+        <File name="index.html" />
+        <File name="src/main.tsx" />
+        <File name="src/app/copy.ts" />
+        <File name="src/modules/notes/pages/public/index.tsx" />
+        <File name="src/modules/notes/pages/public/notes/[noteId]/index.tsx" />
+      </Folder>
+    </Folder>
+  </Folder>
+</Files>
+
+<Steps>
+<Step>
+
+### The workspace
+
+```json title="package.json"
+{
+  "private": true
+}
+```
+
+```yaml title="pnpm-workspace.yaml"
+packages:
+  - packages/*
+
+onlyBuiltDependencies:
+  - better-sqlite3
+```
+
+</Step>
+<Step>
+
+### The contracts
+
+The contracts package is TypeScript source that both sides import. It names each route's method, path,
+input and output, and the errors the API may answer.
+
+```json title="packages/contracts/package.json"
+{
+  "name": "@notes/contracts",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@pollium/readable-contracts": "^0.5.3"
+  }
+}
+```
+
+```ts title="packages/contracts/src/notes.ts"
+import { del, get, post } from '@pollium/readable-contracts/routing';
+import { defineErrors } from '@pollium/readable-contracts/errors';
+
+export interface Note{
+    id: string;
+    title: string;
+    body: string;
+    createdAt: string;
+}
+
+export interface CreateNoteInput{
+    /** @minLength 1 */
+    title: string;
+    body: string;
+}
+
+export const NoteErrors = defineErrors({ domain: 'Note', causes: { NotFound: 404 } });
+
+export const noteRoutes = {
+    list: get<Note[]>('/notes'),
+    get: get<Note>('/notes/:id'),
+    create: post<CreateNoteInput, Note>('/notes'),
+    remove: del('/notes/:id')
+};
+```
+
+</Step>
+<Step>
+
+### The API
+
+```json title="packages/api/package.json"
+{
+  "name": "@notes/api",
+  "type": "module",
+  "scripts": {
+    "dev": "vite-node --watch src/server.ts",
+    "start": "vite-node src/server.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@notes/contracts": "workspace:*",
+    "@pollium/readable": "^0.5.3",
+    "@pollium/readable-contracts": "^0.5.3",
+    "better-sqlite3": "^12.0.0",
+    "fastify": "^5.12.5",
+    "reflect-metadata": "^0.2.2",
+    "typeorm": "^1.1.0",
+    "typia": "^12.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "typescript": "~6.0.2",
+    "vite": "^8.1.5",
+    "vite-node": "^6.0.0",
+    "vitest": "^4.1.10"
+  }
+}
+```
+
+The package's scope names the app: `@notes/api` is `notes`, and its events travel on `notes:events`.
+`better-sqlite3` is there because `DATABASE_URL` will point at a file; an API on Postgres installs `pg`
+instead.
+
+```json title="packages/api/tsconfig.json"
+{ "extends": "@pollium/readable/tsconfig.json" }
+```
+
+```ts title="packages/api/vite.config.ts"
+import { readableConfig } from '@pollium/readable/app/vite';
+
+export default readableConfig();
+```
+
+```ts title="packages/api/src/server.ts"
+import 'reflect-metadata';
+import { readable } from '@pollium/readable/app/readable';
+import { listen } from '@pollium/readable/app/Application';
+
+listen(readable());
+```
+
+A module is a folder under `src/modules`. Its model, its controller and its service each go in their own
+folder, and Readable finds the model and the controller on boot.
+
+```ts title="packages/api/src/modules/notes/models/Note.ts"
+import { Column, Entity } from 'typeorm';
+import { BaseModel } from '@pollium/readable/database/models';
+
+@Entity()
+export default class Note extends BaseModel{
+    @Column()
+    title!: string;
+
+    @Column()
+    body!: string;
+}
+```
+
+```ts title="packages/api/src/modules/notes/services/Note.ts"
+import Note from '../models/Note';
+import { findOrThrow } from '@pollium/readable/database/queries';
+import { CreateNoteInput, NoteErrors } from '@notes/contracts/notes';
+
+export default class NoteService{
+    list(): Promise<Note[]>{
+        return Note.find({ order: { createdAt: 'DESC' } });
+    }
+
+    get(id: string): Promise<Note>{
+        return findOrThrow(Note, { id }, NoteErrors.NotFound);
+    }
+
+    create(input: CreateNoteInput): Promise<Note>{
+        return Note.create({ ...input }).save();
+    }
+
+    async remove(id: string){
+        await (await this.get(id)).remove();
+    }
+}
+```
+
+```ts title="packages/api/src/modules/notes/controllers/Note.ts"
+import NoteService from '../services/Note';
+import BaseController, { Route, Status } from '@pollium/readable/http/Controller';
+import { Body, IdParam } from '@pollium/readable/http/params';
+import { CreateNoteInput, noteRoutes } from '@notes/contracts/notes';
+
+export default class NoteController extends BaseController{
+    #notes = new NoteService();
+
+    @Route(noteRoutes.list)
+    list(){
+        return this.#notes.list();
+    }
+
+    @Route(noteRoutes.get)
+    get(@IdParam('id') id: string){
+        return this.#notes.get(id);
+    }
+
+    @Route(noteRoutes.create)
+    @Status(201)
+    create(@Body() input: CreateNoteInput){
+        return this.#notes.create(input);
+    }
+
+    @Route(noteRoutes.remove)
+    remove(@IdParam('id') id: string){
+        return this.#notes.remove(id);
+    }
+}
+```
+
+Every note here is public. An app with accounts extends `AuthenticatedController` instead, and reads the
+caller with `@CurrentUser()`: see [Guards](/docs/api/guards).
+
+</Step>
+<Step>
+
+### Run it
+
+```bash
+pnpm install
+cd packages/api
+PORT=4100 DATABASE_URL=sqlite:./notes.sqlite pnpm dev
+```
+
+```bash
+curl -X POST localhost:4100/notes -H 'content-type: application/json' -d '{"title":"First","body":"hi"}'
+# {"data":{"id":"01a259ba-…","title":"First","body":"hi","createdAt":"…","updatedAt":"…"}}
+
+curl -X POST localhost:4100/notes -H 'content-type: application/json' -d '{"title":"","body":"hi"}'
+# {"error":"Request::ValidationFailed","errors":{"title":"Required"}}
+
+curl localhost:4100/notes/nope
+# {"error":"Request::InvalidId"}
+
+curl localhost:4100/notes/01a259ba-4fc3-7750-a021-3a2d51257833
+# {"error":"Note::NotFound"}
+```
+
+Synchronize is on by default, so the table is created from the model on boot.
+
+</Step>
+<Step>
+
+### Test it
+
+```ts title="packages/api/tests/setup.ts"
+import 'reflect-metadata';
+
+Object.assign(process.env, {
+    PORT: '0',
+    DATABASE_URL: 'sqlite::memory:',
+    JWT_SECRET: 'test-secret',
+    LOG_LEVEL: 'silent'
+});
+```
+
+```ts title="packages/api/src/modules/notes/tests/Note.test.ts"
+import { describe, expect, it } from 'vitest';
+import { readable } from '@pollium/readable/app/readable';
+import { useApp } from '@pollium/readable/testing/harness';
+import { expectError, request } from '@pollium/readable/testing/request';
+import { noteRoutes } from '@notes/contracts/notes';
+
+describe('NoteController', () => {
+    const ctx = useApp({ createApp: () => readable() });
+
+    it('creates a note', async () => {
+        const res = await request(ctx.app, noteRoutes.create, { body: { title: 'First', body: '' } });
+
+        expect(res.status).toBe(201);
+        expect(res.json().data.title).toBe('First');
+    });
+
+    it('refuses a note without a title', async () => {
+        expectError(await request(ctx.app, noteRoutes.create, { body: { title: '', body: '' } }), 400, 'Request::ValidationFailed');
+    });
+
+    it('answers a note that is not there with its code', async () => {
+        const res = await request(ctx.app, noteRoutes.get, { params: { id: '01a259ba-4fc3-7750-a021-3a2d51257833' } });
+
+        expectError(res, 404, 'Note::NotFound');
+    });
+});
+```
+
+```bash
+pnpm test
+```
+
+The harness builds the app once per file and empties every table before each test.
+
+</Step>
+<Step>
+
+### The web
+
+```json title="packages/web/package.json"
+{
+  "name": "@notes/web",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@notes/contracts": "workspace:*",
+    "@pollium/readable-contracts": "^0.5.3",
+    "@pollium/readable-react": "^0.5.3",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-router-dom": "^7.18.0",
+    "typia": "^12.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "~6.0.2",
+    "vite": "^8.1.5"
+  }
+}
+```
+
+```json title="packages/web/tsconfig.json"
+{ "extends": "@pollium/readable-react/tsconfig.json" }
+```
+
+```ts title="packages/web/vite.config.ts"
+import react from '@vitejs/plugin-react';
+import { readableConfig } from '@pollium/readable-react/app/vite';
+
+export default readableConfig({ plugins: [react()] }, { api: 'http://localhost:4100' });
+```
+
+```html title="packages/web/index.html"
+<!doctype html>
+<html lang="en">
+    <body>
+        <div id="root"></div>
+        <script type="module" src="/src/main.tsx"></script>
+    </body>
+</html>
+```
+
+`mount` finds the pages and draws the app. The app's copy describes every code Readable itself answers,
+and it does not compile while one is missing.
+
+```tsx title="packages/web/src/main.tsx"
+import { mount } from '@pollium/readable-react/app/mount';
+import { appCopy } from '@/app/copy';
+
+mount({
+    name: 'notes',
+    pages: import.meta.glob('/src/modules/*/pages/**/{index,layout}.tsx'),
+    copy: appCopy
+});
+```
+
+```ts title="packages/web/src/app/copy.ts"
+import { AppCopy } from '@pollium/readable-react/errors/copy';
+
+export const appCopy: AppCopy = {
+    offline: 'You are offline',
+    unknown: 'Something went wrong',
+    codes: {
+        'Auth::Unauthorized': 'Sign in to continue',
+        'Auth::InvalidToken': 'Your session ended, sign in again',
+        'RateLimit::TooManyRequests': 'Too many tries, wait a moment',
+        'Request::InvalidId': 'That link is broken',
+        'Request::InvalidPagination': 'That page does not exist',
+        'Request::FileMissing': 'Choose a file',
+        'Request::FileTooLarge': 'That file is too large',
+        'Request::ValidationFailed': 'Check the fields',
+        'Server::Internal': 'Something went wrong on our side'
+    }
+};
+```
+
+A page is the default export of an `index.tsx`, and its folder is its path. Pages under `public` are open
+to anyone.
+
+```tsx title="packages/web/src/modules/notes/pages/public/index.tsx"
+import { Link } from 'react-router-dom';
+import { useForm } from '@pollium/readable-react/forms/useForm';
+import { copyFor } from '@pollium/readable-react/errors/copy';
+import { useQuery } from '@pollium/readable-react/query/useQuery';
+import { QueryState } from '@pollium/readable-react/states/QueryState';
+import { NoteErrors, noteRoutes } from '@notes/contracts/notes';
+
+const noteCopy = copyFor(NoteErrors, { NotFound: 'This note no longer exists' });
+
+export default function Notes(){
+    const notes = useQuery(noteRoutes.list);
+    const form = useForm(noteRoutes.create, {
+        initial: { title: '', body: '' },
+        copy: noteCopy
+    });
+    const title = form.field('title');
+
+    return (
+        <main>
+            <form onSubmit={form.handleSubmit}>
+                <input value={title.value} onChange={(event) => title.onChange(event.target.value)} onBlur={title.onBlur} />
+                {title.errorMessage && <p>{title.errorMessage}</p>}
+                <button type="submit">Add</button>
+            </form>
+            <QueryState query={notes} loading={<p>Loading…</p>} empty={<p>No notes yet</p>} failed={(error) => <p>{noteCopy(error)}</p>}>
+                {(list) => <ul>{list.map((note) => <li key={note.id}><Link to={`/notes/${note.id}`}>{note.title}</Link></li>)}</ul>}
+            </QueryState>
+        </main>
+    );
+}
+```
+
+```tsx title="packages/web/src/modules/notes/pages/public/notes/[noteId]/index.tsx"
+import { useNavigate, useParams } from 'react-router-dom';
+import { copyFor } from '@pollium/readable-react/errors/copy';
+import { useQuery } from '@pollium/readable-react/query/useQuery';
+import { useMutation } from '@pollium/readable-react/query/useMutation';
+import { NoteErrors, noteRoutes } from '@notes/contracts/notes';
+
+const noteCopy = copyFor(NoteErrors, { NotFound: 'This note no longer exists' });
+
+export default function NotePage(){
+    const { noteId } = useParams();
+    const navigate = useNavigate();
+    const note = useQuery(noteRoutes.get, { path: { id: noteId } });
+    const remove = useMutation(noteRoutes.remove, { path: { id: noteId } });
+
+    if(note.error) return <p>{noteCopy(note.error)}</p>;
+    if(note.data === null) return <p>Loading…</p>;
+
+    return (
+        <article>
+            <h1>{note.data.title}</h1>
+            <p>{note.data.body}</p>
+            <button onClick={() => remove.run().then(() => navigate('/'))}>Delete</button>
+        </article>
+    );
+}
+```
+
+```bash
+cd packages/web
+pnpm dev
+```
+
+</Step>
+</Steps>
+
+## What just happened
+
+- The form refuses an empty title in the browser, with no request: the Vite plugin gave `useForm` a
+  validator of `CreateNoteInput`, the same type the API validates against.
+- Adding a note refreshes the list by itself. A mutation refreshes every query on its branch of the path,
+  so `POST /notes` refreshes `GET /notes`.
+- Deleting a note refreshes the list above it, and the page goes back to it.
+- Opening a note that is not there shows `This note no longer exists`: the API answered `Note::NotFound`,
+  and `noteCopy` describes it.
+
+From here, [Contracts](/docs/contracts) explains what a contracts package holds, [The API](/docs/api) where
+each file of an API goes, and [The web](/docs/web) how a web is mounted.

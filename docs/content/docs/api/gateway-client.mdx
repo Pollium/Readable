@@ -1,0 +1,44 @@
+---
+title: Gateway client
+description: GatewayClient connects a Node process to a gateway, as the browser's channel does.
+---
+
+`GatewayClient` from `@pollium/readable/gateway/client` is a gateway's client for Node 22 and later: a
+daemon, a worker or another service. It runs on Node's own WebSocket and speaks what the web's channel
+speaks.
+
+```ts
+import { GatewayClient } from '@pollium/readable/gateway/client';
+
+const client = new GatewayClient('wss://api.example.com/clusters/live', {
+    token,
+    headers: { 'x-cluster': clusterId }
+});
+
+client.join('cluster.register', { clusterId });
+client.answer('cluster.command', async (command) => run(command));
+client.on('cluster.config', (config) => apply(config));
+
+const status = await client.request('cluster.status', { clusterId }, { timeoutMs: 5_000 });
+```
+
+- `token` goes first among `protocols`, where `SocketAuthenticatedRoute` reads it; `headers` go with the
+  upgrade.
+- It reconnects with the browser's backoff, sends its joins on every open before anything else, and queues
+  what it sends while it connects, 256 frames by default (`queueLimit`). Past that, `send` answers `false`
+  and `request` rejects with `Gateway::QueueFull`.
+- It is `open` once the gateway says it accepted the socket, after the connect handlers ran: it connects
+  with `?ready=1` and waits for the gateway's `{ ready: true }` frame. A refused socket never reads `open`,
+  and its joins and queue wait for the next one.
+- A close with `4401`, or `4403` with an error code as its reason, stays closed and hands the code to
+  `onError`. Anything else reconnects.
+
+| Method | Does |
+|---|---|
+| `send(type, fields, { bytes, queue })` | sends a message; `false` when it could not |
+| `request(type, fields, { bytes, timeoutMs })` | asks and resolves with the answer, 30 seconds by default |
+| `join(type, fields, leave?)` | a message sent on every open; the function it returns leaves, sending `leave` |
+| `on(type, (data, bytes) => ...)` | hears the frames of a type; returns a function that stops |
+| `answer(type, handler)` | answers the gateway's `connection.request()` of a type |
+| `onStatus(handler)`, `onError(handler)` | hear `connecting`, `open`, `reconnecting`, `closed`, and each `{ error }` |
+| `reconnect()`, `close()` | open a new socket now, or close for good |

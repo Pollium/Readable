@@ -1,0 +1,60 @@
+---
+title: Queues
+description: Background jobs on BullMQ, run now, later, on a schedule or by another process.
+---
+
+A queue is the default export of a file in `queues/`. Its worker starts on boot, and its `process` runs
+each job.
+
+```ts title="src/modules/digests/queues/DigestQueue.ts"
+import BaseQueue from '@pollium/readable/queues/BaseQueue';
+
+export default class DigestQueue extends BaseQueue<{ userId: string }>{
+    readonly name = 'digest';
+    protected readonly everyMs = 60_000;
+
+    async process({ userId }: { userId: string }){
+        await new DigestService().send(userId);
+    }
+}
+```
+
+```ts
+await new DigestQueue().add({ userId });
+await new DigestQueue().add({ userId }, { delay: 5 * 60_000 });
+```
+
+`add(data, options)` enqueues a job, with BullMQ's own `JobsOptions` over the queue's. A job is tried three
+times by default, with an exponential backoff from one second.
+
+## Options
+
+Each is a protected field the queue overrides:
+
+| Field | Default | Does |
+|---|---|---|
+| `concurrency` | `1` | how many jobs one worker runs at once |
+| `limiter` | none | BullMQ's rate limiter, `{ max, duration }` |
+| `lockDuration` | `30_000` | the lock BullMQ keeps on a running job, in milliseconds |
+| `everyMs` | none | runs the queue every `everyMs`, on a scheduler, with no data |
+| `jobOptions` | `{ attempts: 3, backoff: { type: 'exponential', delay: 1000 } }` | the options of every job it adds |
+
+`schedule(repeat, data?)`, called from the queue itself, adds a scheduler of any other repeat, such as
+`{ pattern: '0 8 * * *' }`.
+
+## Another process's queue
+
+`new QueueProducer(name)` adds jobs to a queue whose worker runs elsewhere, another service say:
+
+```ts
+import QueueProducer from '@pollium/readable/queues/QueueProducer';
+
+const renders = new QueueProducer<{ videoId: string }>('render', { attempts: 5 });
+await renders.add({ videoId });
+```
+
+## Redis
+
+Queues live in Redis. An app that has a queue and no `REDIS_HOST` stops at boot with
+`Config::MissingEnv:REDIS_HOST`. `build({ queues: false })`, as the test harness builds, starts no worker
+and asks for no Redis, and the harness stubs `add`, so a test never enqueues a job.

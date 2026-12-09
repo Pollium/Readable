@@ -1,0 +1,115 @@
+---
+title: Tools
+description: Object storage, calls between services, secrets, AI tool groups and the other pieces an API reaches for.
+---
+
+## Object storage
+
+`objectStorage` from `@pollium/readable/storage/ObjectStorage` is an S3 bucket, read from the `STORAGE_*`
+variables: MinIO, R2 or S3 itself.
+
+```ts
+import { objectStorage } from '@pollium/readable/storage/ObjectStorage';
+
+await objectStorage.putImmutable(`avatars/${userId}/${hash}.webp`, bytes, 'image/webp');
+const url = objectStorage.publicUrl(`avatars/${userId}/${hash}.webp`);
+```
+
+| Method | Does |
+|---|---|
+| `put(key, body, contentType)` | writes an object |
+| `putImmutable(key, body, contentType)` | writes one cached for a year, for a key that never changes |
+| `putDownload(key, body, contentType, filename)` | writes one a browser downloads as `filename` |
+| `get(key)` | reads it as a `Buffer` |
+| `stat(key)`, `exists(key)` | its size, date, type, cache and etag, or `null`; whether it is there |
+| `list(prefix, { grouped, limit, cursor })` | a page of `objects`, `folders` when `grouped`, and the next `cursor` |
+| `delete(key)`, `deletePrefix(prefix)` | removes one object, or every object under a prefix |
+| `publicUrl(key)` | `<STORAGE_PUBLIC_URL>/<bucket>/<key>` |
+
+- A bucket that is not there is made on first use, readable by anyone. Every bucket is given CORS open to
+  `GET` and `HEAD` from any origin.
+- HTML, XHTML, SVG and XML are always stored as attachments, so a file a user uploaded never runs as a page
+  of the bucket's origin.
+
+## Calls between services
+
+One Readable API calls another through the other's contracts, with a shared key:
+
+```ts
+import { ServiceClient } from '@pollium/readable/http/call';
+import { userRoutes } from '@iam/contracts/users';
+
+const iam = new ServiceClient({ url: process.env.IAM_URL!, header: 'x-internal-key', key: process.env.IAM_KEY! });
+
+const user = await iam.call(userRoutes.get, { path: { id: userId } });
+```
+
+On the other side, `ServiceKeyRoute('x-internal-key', key)` lets the call in, comparing the key in constant
+time:
+
+```ts
+@Middleware(ServiceKeyRoute('x-internal-key', process.env.INTERNAL_KEY!))
+export default class InternalUserController extends BaseController{ ... }
+```
+
+- `call` unwraps `{ data }`, and answers `undefined` for a `204`.
+- A refusal of the other service is thrown with its own code and status, so `User::NotFound` from IAM is
+  `User::NotFound` here; `isNotFound(error)` tells a 404 apart.
+- A `401` or `403` is logged and thrown as `Call::Rejected`, since it means the key is wrong. An answer
+  without a code is `Call::Failed`.
+
+## Passwords and secrets
+
+`PasswordService` from `@pollium/readable/auth/credentials` hashes passwords with scrypt and a random salt:
+`hash(password)` and `verify(password, stored)`. `answersChallenge(challenge, verifier)` checks a PKCE
+challenge, `S256`.
+
+`SecretCipher` from `@pollium/readable/auth/secrets` encrypts what an app must read back, an API key of a
+customer say, with AES-256-GCM:
+
+```ts
+import { SecretCipher } from '@pollium/readable/auth/secrets';
+
+const cipher = new SecretCipher(process.env.ENCRYPTION_KEY!);
+const stored = cipher.encrypt(apiKey);
+const apiKeyAgain = cipher.decrypt(stored);
+```
+
+The key is 32 bytes, as 64 hex characters or base64; any other is `Config::InvalidEncryptionKey`. A payload
+that does not decrypt is `Crypto::DecryptFailed`.
+
+## Tool groups
+
+A tool group is the default export of a file in `tools/`: the functions an AI assistant may call, each with
+its description, its access and the typia schema of its input.
+
+```ts title="src/modules/exams/tools/ExamTools.ts"
+import typia from 'typia';
+import { DefineToolGroup, Tool, ToolAccess, ToolContext } from '@pollium/readable/tools/ToolGroup';
+
+@DefineToolGroup('exam')
+export default class ExamTools{
+    @Tool({
+        description: 'Start a timed practice exam on one course.',
+        access: ToolAccess.Write,
+        parameters: typia.llm.parameters<ExamStartInput>(),
+        validate: typia.misc.createValidatePrune<ExamStartInput>()
+    })
+    start(context: ToolContext, input: ExamStartInput){
+        return new ExamService().start(context.userId, input);
+    }
+}
+```
+
+Readable finds them and hands them to `readable({ afterMount: ({ tools }) => ... })`. The app registers them
+with its own model runner, reading each group's name with `getToolGroup(Group)` and its tools with
+`getTools(Group)`. A tool's handler takes the `ToolContext` (`userId`, `teamId`, `sessionId`) and its
+validated input.
+
+## Smaller pieces
+
+- `createOrgContext(load, ttlMs)` from `@pollium/readable/http/org-context` remembers the organization of
+  each user for `ttlMs`: `of(userId)`, `forget(userId)` and `forgetAll()`.
+- `abortScope` from `@pollium/readable/app/abort` carries an `AbortSignal` through async work:
+  `abortScope.run(signal, work)`, and `abortScope.signal()` inside it.
+- `logger` and `traceId()` are described in [Configuration](/docs/api/configuration#logs-and-traces).

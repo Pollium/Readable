@@ -1,0 +1,94 @@
+---
+title: Events
+description: Telling the rest of the app something happened, hearing it on every instance, and the transports that carry it.
+---
+
+An event says that something happened in one domain, for any module that reacts to it. The module that
+emits it does not know who hears it.
+
+```ts title="src/modules/notes/contracts/events.ts"
+declare global{
+    interface EventMap{
+        'note.created': { noteId: string; ownerId: string };
+    }
+}
+
+export {};
+```
+
+```ts title="src/modules/notes/services/Note.ts"
+import { eventBus } from '@pollium/readable/events/EventBus';
+
+async create(ownerId: string, input: CreateNoteInput): Promise<Note>{
+    const note = await Note.create({ ...input, ownerId }).save();
+    eventBus.emit('note.created', { noteId: note.id, ownerId });
+    return note;
+}
+```
+
+```ts title="src/modules/digests/events/NoteEvents.ts"
+import { DefineEventGroup, Event } from '@pollium/readable/events/EventBus';
+
+@DefineEventGroup('note')
+export default class NoteEvents{
+    @Event('created')
+    created({ ownerId }: EventMap['note.created']){
+        return new DigestService().mark(ownerId);
+    }
+}
+```
+
+- `EventMap` types every event: `emit` with a name it does not hold, or the wrong payload, does not compile.
+- A handler hears `<group>.<event>`: `@DefineEventGroup('note')` with `@Event('created')` hears
+  `note.created`. So a group is named after the domain whose events it hears, and a module that reacts to
+  several domains has one group per domain, in its own `events/` folder.
+- `emit` returns at once. Each handler runs on its own, and one that throws is logged as
+  `EventBus::HandlerFailed:<event>` without reaching the others or the emitter.
+- `eventBus.on(event, handler)` subscribes outside a group, and `await eventBus.settled()` waits for every
+  handler still running, as a test does.
+
+## Every instance hears it
+
+An event is heard by the instance that emitted it and by every other instance of the app, on the channel
+`<name>:events`, `<name>` being the app's name. `broadcast` carries anything else the same way:
+
+```ts
+import { broadcast } from '@pollium/readable/events/Broadcast';
+
+broadcast.subscribe<{ teamId: string }>('team.reload', ({ teamId }) => cache.forget(teamId));
+await broadcast.publish('team.reload', { teamId });
+```
+
+Every `broadcast.subscribe(channel, handler)` hears every `broadcast.publish(channel, payload)`, on every
+instance, the publisher's own included.
+
+## Transports
+
+Both travel on one transport, which the environment picks:
+
+| The app has | Transport |
+|---|---|
+| `REDIS_HOST` | `RedisTransport`: Redis pub/sub |
+| no Redis, a Postgres `DATABASE_URL` | `PostgresTransport`: `LISTEN`/`NOTIFY` on one channel, `readable_transport` |
+| neither | `MemoryTransport`: this process only |
+
+```mermaid
+flowchart LR
+    E["instance A<br/>eventBus.emit"] --> H["instance A<br/>its handlers"]
+    E --> T(("transport"))
+    T --> B["instance B<br/>its handlers"]
+    T --> C["instance C<br/>its handlers"]
+```
+
+The emitting instance runs its own handlers at once, and skips the copy the transport brings back, so each
+instance hears an event once.
+
+- On Postgres, a message too big for a notification, over 7000 bytes, goes to the
+  `readable_transport_spool` table in the app's schema and only its id is sent. Every instance reads the
+  row, and rows older than five minutes are swept every minute. A dropped `LISTEN` connection is opened
+  again.
+- `readable({ transport })`, or `useTransport(transport)` from `@pollium/readable/events/transports`,
+  replaces it. A transport is `{ publish(channel, message), subscribe(channel, onMessage), close() }` over
+  strings, and delivers to every subscriber, the publisher's own process included.
+- Under Vitest, the event bus stays in the process unless the test chose a transport, so parallel test
+  files never hear each other's events. `broadcast` always uses the transport.

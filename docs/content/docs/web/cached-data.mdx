@@ -1,0 +1,32 @@
+---
+title: Cached data
+description: Reading and writing the answers every query remembers, for an optimistic change or a frame from a gateway.
+---
+
+Every answer a query, a prefetch or a list reads is remembered by endpoint, path, query, body, headers and
+base. `@pollium/readable-react/query/data` reads and writes those answers directly.
+
+```ts
+import { getData, removeData, setData, updateData } from '@pollium/readable-react/query/data';
+
+setData(issueRoutes.get, { path: { projectId, issueId } }, issue);
+updateData(issueRoutes.list, (issues) => issues.map((each) => each.id === issue.id ? issue : each));
+removeData(issueRoutes.list);
+```
+
+| Function | Does |
+|---|---|
+| `getData(endpoint, target)` | the remembered answer, `undefined` when there is none |
+| `setData(endpoint, target, value)` | writes one, or `setData(endpoint, target, (current) => next)` |
+| `updateData(endpoint, (data, target) => next)` | changes every remembered answer of the endpoint, any path and query, the pages of a list included |
+| `removeData(endpoint, target?)` | forgets one answer, or every answer of the endpoint |
+| `clearData()` | forgets everything |
+
+- A query reading what `setData` wrote shows it at once, one that mounts later reads it without asking, and
+  an answer still on its way is dropped.
+- `updateData` leaves an answer as it is when the function answers `undefined`, or the same data.
+- `setData` and `updateData` answer a rollback that puts back what was there, unless a newer answer has
+  landed since. A [mutation's `optimistic`](/docs/web/mutations#optimistic-changes) returns it.
+- After `removeData` or `clearData`, a query on screen asks again at once, and any other on its next mount.
+
+The session's end already forgets everything: see [Session](/docs/web/session).

@@ -1,0 +1,137 @@
+---
+title: Guards
+description: Who may call a route, how a caller signs in, how a session ends and how often a route may be called.
+---
+
+A guard runs before a handler and refuses by throwing. Readable's own guards sign the caller in from a
+bearer token; an app adds its own for what its business decides.
+
+## Sessions
+
+`AuthenticatedController` makes every route of a controller require a session:
+
+```ts
+import { AuthenticatedController } from '@pollium/readable/auth/guards';
+
+export default class NoteController extends AuthenticatedController{ ... }
+```
+
+A request without `Authorization: Bearer <token>` is `401 Auth::Unauthorized`, and one whose token does not
+verify is `401 Auth::InvalidToken`. A handler then reads the caller with `@CurrentUser()`.
+
+| Guard | Lets in |
+|---|---|
+| `AuthenticatedRoute` | a caller with a valid bearer token: `AuthenticatedController` on one route |
+| `OptionalAuthenticatedRoute` | anyone, and signs in a caller who sends a token; a bad token is still refused |
+| `ParamGuardRoute('orgId', assert)` | a signed-in caller that `assert(orgId, userId)` does not refuse |
+| `SocketAuthenticatedRoute` | a socket whose token, in its first `Sec-WebSocket-Protocol` entry or in `?token=`, is valid |
+| `SocketOptionalAuthenticatedRoute` | any socket, and signs in one that sends a token |
+| `ServiceKeyRoute(header, key)` | another service, by a shared key in `header` |
+
+The guards come from `@pollium/readable/auth/guards`, and `ServiceKeyRoute` from
+`@pollium/readable/http/call`. `bearerPrincipal(req)` resolves the principal of a request, or `null`, without
+signing it in.
+
+### Signing in
+
+Readable's sessions are JWTs signed with `JWT_SECRET`. A sign-in route checks the credentials and answers
+a token:
+
+```ts
+import { JWTService } from '@pollium/readable/auth/sessions';
+import { PasswordService } from '@pollium/readable/auth/credentials';
+
+export default class SessionService{
+    #passwords = new PasswordService();
+    #tokens = new JWTService();
+
+    async signIn({ email, password }: SignInInput): Promise<{ token: string }>{
+        const user = await User.findOneBy({ email });
+        if(!user || !await this.#passwords.verify(password, user.passwordHash)) throw SessionErrors.WrongCredentials();
+
+        return { token: this.#tokens.sign(user.id) };
+    }
+}
+```
+
+- `sign(userId)` gives a session of seven days; `signUntil(userId, expiresAt)` one that ends at
+  `expiresAt`, in seconds.
+- `PasswordService` hashes with scrypt and a random salt: `hash(password)` and `verify(password, stored)`.
+- `sessionCutoffs.cut(userId)` ends every session of a user signed before now, for a sign-out everywhere
+  or a changed password. The cutoffs live in Redis, or in the process without it.
+
+The web keeps the token with `session.start(token)` and sends it on every call: see
+[Session](/docs/web/session).
+
+### Signing in another way
+
+`readable({ authenticate })` replaces how every guard signs a caller in. It gets the raw token and the
+request, and answers the principal, or `null` for `401 Auth::InvalidToken`; a `RuntimeError` it throws is
+answered as it is.
+
+```ts
+listen(readable({
+    authenticate: async (token) => {
+        const key = await SecretKey.findOneBy({ hash: digest(token) });
+        return key === null ? null : { userId: key.ownerId, authType: 'secretKey', teamPermissions: key.permissions };
+    }
+}));
+```
+
+Readable reads only `userId` of the `Principal`. An app adds its own fields, and reads them with
+`@CurrentPrincipal()`:
+
+```ts
+declare module '@pollium/readable/auth/sessions'{
+    interface Principal{
+        authType: 'user' | 'secretKey';
+        teamPermissions: string[];
+    }
+}
+```
+
+To close a gateway's sockets when the session ends, `authenticate` sets `req.sessionExpiresAt`, in
+seconds, as the default does.
+
+## Guards of an app's own
+
+A guard is a `MiddlewareFn`, `(req, reply) => void | Promise<void>`, that refuses by throwing:
+
+```ts
+import { Middleware, MiddlewareFn, chain } from '@pollium/readable/http/middleware';
+import { AuthenticatedRoute } from '@pollium/readable/auth/guards';
+
+const StaffRoute: MiddlewareFn = async (req) => {
+    if(!await isStaff(req.principal!.userId)) throw StaffErrors.NotStaff();
+};
+
+export const StaffOnly = chain(AuthenticatedRoute, StaffRoute);
+
+@Middleware(StaffOnly)
+export default class AdminController extends BaseController{
+    @Route(adminRoutes.purge)
+    @Middleware(AuditedRoute)
+    purge(){ ... }
+}
+```
+
+- `@Middleware(a, b)` on a class or a method runs its guards in order: the class's first, base class
+  before subclass, then the method's.
+- `chain(a, b)` makes one named guard of others, and waits for each before the next. Never call a guard
+  inside another without `await`: the next one reads what the first had not written yet.
+- `ParamGuardRoute('orgId', assert)` is the guard for a route under a scope: it signs the caller in, reads
+  `:orgId` as an id, and runs `assert(orgId, userId)`, which throws when the caller is not a member.
+
+## Rate limits
+
+```ts
+import { RateLimit } from '@pollium/readable/http/middleware';
+
+@Route(sessionRoutes.signIn)
+@RateLimit({ max: 5, window: '1m' })
+signIn(@Body() input: SignInInput){ ... }
+```
+
+`@RateLimit({ max, window })` caps a route per client: `window` is `'30s'`, `'1m'` or `'1h'`. The next hit
+past `max` is `429 RateLimit::TooManyRequests`. Hits are counted in Redis, so every instance shares one
+limit, or in the process without Redis.
