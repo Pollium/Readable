@@ -7,6 +7,24 @@ Readable decides everything an API needs that is not business logic: where a fil
 mounted, how a body is validated, how an error is answered, how the app boots and how it is tested. Follow
 the layout and a module never touches anything outside its folder.
 
+## Install
+
+```npm
+npm i @pollium/readable @pollium/readable-contracts fastify typeorm reflect-metadata typia
+```
+
+And the driver of its database: `pg` for Postgres, or `better-sqlite3` for SQLite.
+
+```npm
+npm i pg
+```
+
+```npm
+npm i -D vite vite-node vitest typescript @types/node
+```
+
+## Where everything goes
+
 <Files>
   <Folder name="api" defaultOpen>
     <File name="package.json" />
