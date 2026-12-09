@@ -1,0 +1,151 @@
+---
+title: Gateways
+description: WebSocket channels typed by their contract, with messages, requests both ways, rooms across instances and bytes.
+---
+
+A gateway is the default export of a file in `gateways/`, mounted at the channel its
+[contract](/docs/contracts#gateways) names. The websocket is registered on its own when the app has one.
+
+```ts title="src/modules/notes/gateways/NoteGateway.ts"
+import BaseGateway, { Channel, Connection, OnMessage, Payload } from '@pollium/readable/gateway/Gateway';
+import NoteService from '../services/Note';
+import { eventBus } from '@pollium/readable/events/EventBus';
+import { Middleware } from '@pollium/readable/http/middleware';
+import { SocketAuthenticatedRoute } from '@pollium/readable/auth/guards';
+import { CurrentUser } from '@pollium/readable/auth/params';
+import { noteGateway } from '@notes/contracts/notes';
+
+@Channel(noteGateway.channel)
+@Middleware(SocketAuthenticatedRoute)
+export default class NoteGateway extends BaseGateway{
+    #notes = new NoteService();
+
+    constructor(){
+        super();
+        eventBus.on('note.changed', ({ note }) => this.connections.sendToRoom(`note:${note.id}`, { type: 'note.changed', data: note }));
+    }
+
+    @OnMessage('note.watch')
+    async watch(@CurrentUser() userId: string, @Payload() frame: { noteId: string }, @Connection() connection: Connection){
+        const note = await this.#notes.get(userId, frame.noteId);
+        this.connections.join(connection, `note:${note.id}`, () => this.#notes.get(userId, note.id));
+        return note;
+    }
+}
+```
+
+The web sends `{ type: 'note.watch', noteId }` and is answered `{ type: 'note.watch', data: note }`. From
+then on, each change reaches it as a `note.changed` frame: every instance hears the event, and sends it to
+the sockets in the room on that instance.
+
+The guards in `@Middleware` run at the upgrade, and again every 30 seconds while the socket lives.
+`SocketAuthenticatedRoute` reads the token from the
+socket's first `Sec-WebSocket-Protocol` entry, then from `?token=`, which is where the web puts it.
+
+## Frames
+
+Every frame, both ways, is JSON text:
+
+| Frame | Is |
+|---|---|
+| `{ type, ...fields }` from a client | a message; answered `{ type, data }` with what its handler returns, nothing when that is `undefined` or `null`, or `{ error, sessionId? }` |
+| `{ type, id, ...fields }` from a client | a request; always answered `{ type, re: id, data }` (`data: null` for nothing) or `{ type, re: id, error, sessionId? }` |
+| `{ type, data }` from the server | a frame for the client's handlers of `type` |
+| `{ type, id, data }` from the server | a request from `connection.request()`; the client answers `{ type, re: id, data }` or `{ type, re: id, error }` |
+
+A message's own fields are never named `type`, `id` or `re`. A handler that throws a `RuntimeError` answers
+`{ error }` with its code; anything else answers `Gateway::Internal`.
+
+### Bytes
+
+A binary WebSocket frame carries any of these with bytes: `[u32 big-endian header length][UTF-8 JSON
+header][raw bytes]`, the header being the frame. `encodeFrame(header, bytes?)` and `decodeFrame(raw)` from
+`@pollium/readable-contracts/gateway` read and write it, and a binary frame that holds only JSON text is read
+as text.
+
+```ts
+import { binary } from '@pollium/readable-contracts/gateway';
+
+@OnMessage('thumbnail.get')
+async thumbnail(@Payload() frame: { noteId: string }){
+    return binary({ noteId: frame.noteId }, await renderThumbnail(frame.noteId));
+}
+```
+
+## Parameters
+
+| Decorator | Gives |
+|---|---|
+| `@Payload()` | the whole frame, or a binary frame's header |
+| `@Bytes()` | a binary frame's bytes, `undefined` for text |
+| `@Connection()` | the connection: `id`, `principal`, `data`, `req`, `socket`, `send`, `request`, `close`, `bufferedAmount`, `drained()` |
+| `@Socket()` | the raw `ws` socket |
+| `@CurrentUser()` | the principal's id, as on a route |
+
+## Connections
+
+- `connection.send(type, data, bytes?)` sends one frame, and says whether the socket was open.
+- `connection.request<T>(type, data, { timeoutMs, bytes })` asks the client and resolves with its answer, a
+  `Binary` (`{ data, bytes }`) when the answer has bytes. It rejects with `Gateway::Timeout` after 30 seconds
+  by default, with `Gateway::Closed` when the socket closes first, and with the client's code, status 502,
+  when it refuses. `timeoutMs: 0` waits for as long as the socket lives.
+- `connection.data` is the connection's own object, shared by every gateway on the channel. Type it as
+  `Connection<{ teamId?: string }>`.
+- `connection.bufferedAmount` and `await connection.drained()` let a handler that sends much wait for the
+  socket to catch up.
+
+## Rooms
+
+`this.connections` takes a socket, a connection or a connection id:
+
+| Method | Does |
+|---|---|
+| `join(target, room, access?)` | puts the connection in `room`; `access` is a check that runs again later |
+| `leave(target, room)`, `leaveAll(target)` | takes it out |
+| `isIn(target, room)`, `roomsOf(target)`, `has(room)` | read the rooms |
+| `members(room)` | the connections in it, with their principal and data |
+| `connection(id)` | the connection of an id |
+| `sendTo(target, frame, bytes?)` | one frame to one connection; `false` when there is no such open connection |
+| `sendToRoom`, `sendToRooms`, `sendToRoomExcept(room, target, frame, bytes?)`, `broadcast` | one frame to many |
+
+These reach this instance's sockets only. `this.toRoom(room, frame, { except, bytes })` sends to the room
+here and, through [`broadcast`](/docs/api/events#every-instance-hears-it), on every other instance of the
+app. An instance hears other instances' room sends from the first join on its channel.
+
+Every 30 seconds, each socket's guards and the `access` check of each of its rooms run again. When one
+throws, the socket is closed with `4403` (`SocketClose.AccessRevoked`), and the web reconnects. A socket
+whose session ends, by the `sessionExpiresAt` its guard set, is closed with `4401`
+(`SocketClose.SessionExpired`), and the web ends that session.
+
+## Lifecycle
+
+- `@OnConnect()` and `@OnDisconnect()` mark the lifecycle handlers. A message waits until every connect
+  handler has finished, so a connect handler may load what the others read from `connection.data`; an
+  answer to a server's request never waits.
+- `@OnShutdown()` runs once when the app stops. Then every socket is closed with `1001` and given two
+  seconds to go. `Application.stop()` does both; an app that drives Fastify itself calls
+  `closeGateways(app)` before `app.close()`.
+- A socket that connects with `?ready=1` is sent `{ ready: true }` once every connect handler has finished,
+  and a refused one is sent nothing. The web's channel and `GatewayClient` ask, so they need a server of
+  the same release.
+
+## One channel, several gateways
+
+Several gateways may name the same channel. They share its sockets and rooms, each takes its own message
+types, every connect and disconnect handler of each runs, and the guards of all of them run once each at
+the upgrade. Two of them taking one message type, or giving one option two values, stop the boot with
+`Gateway::DuplicateMessageType` or `Gateway::ConflictingOptions`.
+
+## Channel options
+
+`@Channel(path, options)`:
+
+| Option | Does |
+|---|---|
+| `maxPayload` | the largest frame a client may send, in bytes; larger closes with `1009`. 1 MB otherwise |
+| `compression` | `true` (above 1 KB), `{ threshold }` or `false`: per-message deflate for this channel |
+| `pingIntervalMs` | pings every socket; one that has not answered the last ping is ended |
+| `refusal: 'close'` | a guard's refusal accepts the upgrade and closes at once with `4000 + status` (`4401`, `4403`, ...) and the error code as the reason. Without it, the upgrade is answered with the HTTP status |
+
+A gateway method named `register` or `toRoom` replaces the base class's own, and the channel is never
+mounted or never relays. Name handlers after their message.
