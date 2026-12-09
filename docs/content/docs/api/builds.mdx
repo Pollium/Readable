@@ -1,0 +1,56 @@
+---
+title: Builds
+description: Bundling an API into one file Node runs, without Vite in production.
+---
+
+In development and in tests, an API runs through Vite. For production, `vite build` makes `dist/server.js`
+from `src/server.ts`, for Node 22: the app's dependencies stay imports Node resolves from `node_modules`, and
+Readable goes into the bundle.
+
+A bundle has no module folders to read, so its server hands discovery a glob instead:
+
+```ts title="src/server.ts"
+/// <reference types="vite/client" />
+import 'reflect-metadata';
+import { readable } from '@pollium/readable/app/readable';
+import { listen } from '@pollium/readable/app/Application';
+
+listen(readable({ modules: import.meta.glob(['./modules/*/*/*.ts', '!./modules/*/tests/*']) }));
+```
+
+```json title="package.json"
+{
+  "scripts": {
+    "build": "vite build",
+    "start": "node dist/server.js"
+  }
+}
+```
+
+- The glob may be lazy or eager, never with `import:`. Discovery skips a test it is given, but leaving
+  `tests/` out of the glob keeps the tests and what they import out of the bundle.
+- `folders` still says which folders count. Keys are matched on their end, so `./modules/...`,
+  `../modules/...` and `/src/modules/...` all work.
+- The same files load in the same order as from disk.
+- Run the build with `node dist/server.js` from the app's folder, where its `package.json` and
+  `node_modules` are.
+
+`discoverModules(record, folders)` from `@pollium/readable/app/discovery` does the same for an app that
+builds its own `Application`.
+
+## Interfaces in decorators
+
+```
+[SHIMMED_EXPORT] Missing export "CreateNoteInput" has been shimmed in module "../contracts/src/notes.ts".
+```
+
+Decorator metadata names the type of each parameter, and a transform that sees one file at a time keeps the
+import of an interface for it. Vitest reads that import as `undefined`, and `readableConfig` has the bundler
+do the same, so the warning is harmless. A Vite config of the app's own must set
+`build.rollupOptions.shimMissingExports`, or the import must say `import type`.
+
+## In a container
+
+An image that copies only the API's package and its contracts must find everything the build reads inside
+them. So `tsconfig.json` extends `@pollium/readable/tsconfig.json`, which comes with `node_modules`, and never
+a file beside the package: the typia plugin reads it, and a file the image left out stops the build.
