@@ -1,5 +1,5 @@
 {
   "title": "The API",
   "icon": "Server",
-  "pages": ["index", "configuration", "---Requests---", "routes", "guards", "errors", "---Data---", "models", "sqlite", "---Background---", "events", "queues", "---Live---", "gateways", "gateway-client"]
+  "pages": ["index", "configuration", "---Requests---", "routes", "guards", "errors", "---Data---", "models", "sqlite", "---Background---", "events", "queues", "---Live---", "gateways", "gateway-client", "---More---", "tools"]
 }
