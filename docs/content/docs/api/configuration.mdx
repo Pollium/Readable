@@ -1,0 +1,130 @@
+---
+title: Configuration
+description: The environment readable() reads, the options it takes and what an Application does when it stops.
+---
+
+`readable()` reads everything that changes from one deploy to the next from the environment. Anything
+that changes the app's code, rather than where it runs, is an option.
+
+## Environment
+
+| Variable | Read as |
+|---|---|
+| `PORT`, `DATABASE_URL` | required |
+| `DATABASE_URL=sqlite:<path>`, `sqlite::memory:` | SQLite through `better-sqlite3`, which the app installs; any other URL is Postgres |
+| `DATABASE_SCHEMA` | the Postgres schema, `public` when unset |
+| `DATABASE_SYNCHRONIZE` | `false` turns synchronize off; it is on otherwise |
+| `REDIS_HOST`, `REDIS_PORT` | Redis, when `REDIS_HOST` is set; the port is `6379` when unset |
+| `JWT_SECRET` | needed by anything that signs or verifies a session |
+| `HOST` | where the server listens, `0.0.0.0` when unset |
+| `CORS_ORIGIN` | comma separated origins; none when unset, so only the same origin is answered; `*` reflects any origin, with credentials |
+| `STORAGE_ENDPOINT`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_BUCKET`, `STORAGE_PUBLIC_URL`, `STORAGE_REGION` | [object storage](/docs/api/tools#object-storage), when `STORAGE_ENDPOINT` is set |
+| `LOG_LEVEL`, `LOG_PRETTY` | `info` and `false` by default |
+
+A variable that is required and missing stops the boot with `Config::MissingEnv:<NAME>`.
+
+### What runs without Redis
+
+Redis is optional. Without it:
+
+| Needs | Without Redis |
+|---|---|
+| events and `broadcast` | travel on Postgres `LISTEN`/`NOTIFY`, or stay in the process on SQLite: see [Events](/docs/api/events) |
+| `@RateLimit` | counts in the process |
+| session cutoffs | are kept in the process |
+| queues | stop the boot with `Config::MissingEnv:REDIS_HOST` |
+
+An app with several instances wants Redis, so that every instance shares the same limits and cutoffs.
+
+## Options
+
+```ts title="src/server.ts"
+listen(readable({
+    publicPaths: ['/embed'],
+    database: { poolSize: 20, applicationName: 'notes-api' },
+    plugins: async (app) => {
+        await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024 } });
+    }
+}));
+```
+
+| Option | Does |
+|---|---|
+| `name` | names the app instead of its package scope; it keys its event and relay channels |
+| `folders` | the folders under `src` that hold modules, `['modules']` by default |
+| `root` | the folder that holds `package.json` and `src`, instead of the working directory |
+| `publicPaths` | path prefixes any origin may call, without credentials |
+| `plugins(app)` | registers Fastify plugins before the routes are mounted |
+| `afterDatabase(dataSource)` | runs once the database is open, before the routes are mounted |
+| `afterMount(discovered)` | runs once every controller and gateway is mounted, with what discovery found, tool groups included |
+| `database` | more TypeORM options, as `{ poolSize, applicationName, logging }`, on either dialect |
+| `timestamptz` | keeps `createdAt` and `updatedAt` as `timestamptz`, for tables that already hold them |
+| `migrations` | `{ migrations, tableName }`, handed to TypeORM |
+| `transport` | what carries events and `broadcast`, instead of the one the environment picks |
+| `sessionCutoffs` | a `SessionCutoffStore` (`cutoffOf(userId)`, `cut(userId, at?)`) instead of Redis or memory |
+| `modules` | the record `import.meta.glob` returns, instead of reading the folders from disk: see [Builds](/docs/api/builds) |
+
+In `database`, Readable's own keys win: `type`, `url`, `database`, `entities`, `migrations`, `synchronize` and
+`schema`. A `prepareDatabase` runs after Readable's own on SQLite. `connectionWaitMs` is Readable's own, and
+bounds how long a statement waits for SQLite's connection: see [SQLite](/docs/api/sqlite).
+
+### HTTP options
+
+| Option | Does |
+|---|---|
+| `authenticate(token, req)` | signs a caller in: returns the `Principal`, or `null` for `401 Auth::InvalidToken`. Readable's JWT by default: see [Guards](/docs/api/guards) |
+| `signTestToken(as)` | the token `request(app, endpoint, { as })` sends in a test, a string or a promise. Readable's JWT by default |
+| `ids` | anything with `test(value)`, a RegExp too, deciding what an id param accepts; a UUID by default |
+| `mapError(error)` | turns an error that is not a `RuntimeError` into one, or `undefined` to leave it: see [Errors](/docs/api/errors) |
+| `fastify` | Fastify's own options but the logger: `keepAliveTimeout`, `requestTimeout`, `bodyLimit`, `trustProxy`, `serverFactory`, `http` |
+| `exposedHeaders` | response headers a browser may read across origins, beside `x-trace-id` |
+| `host` | instead of `HOST` |
+
+Node checks `http.headersTimeout` against its own five minute `requestTimeout` when the server is made, so
+a longer one goes with `http: { headersTimeout, requestTimeout: 0 }`. `ids`, `authenticate` and
+`signTestToken` are read by free functions, so the app being built sets them for the whole process.
+
+## An Application of its own
+
+`readable()` is a short way to build an `Application`. An app that reads its configuration elsewhere
+builds one itself, with the same options plus what `readable()` would have read:
+
+```ts
+import Application, { listen } from '@pollium/readable/app/Application';
+import { discoverIn } from '@pollium/readable/app/discovery';
+import { createDataSource } from '@pollium/readable/database/data-source';
+import { join } from 'node:path';
+
+listen(new Application({
+    name: 'notes',
+    port: 4100,
+    corsOrigins: ['https://notes.example.com'],
+    log: { level: 'info', pretty: false },
+    discover: () => discoverIn(join(process.cwd(), 'src')),
+    createDataSource: (entities) => createDataSource({ url: 'sqlite:./notes.sqlite', schema: undefined, synchronize: true }, entities)
+}));
+```
+
+When nothing configured the process, `build()` configures `{ name, jwtSecret: null, redis: null, storage:
+null }`, with `name` from its options or `readable`. A `configure()` made before `build()` is kept.
+
+`stop()` closes the app's gateways, its server, its queues and its database. The event bus, `broadcast` and
+the transport belong to the process, so the last built app to stop closes them: several apps in one
+process each call `stop()`, and none of them cuts off the others.
+
+## Logs and traces
+
+The logger is [pino](https://getpino.io), configured from `LOG_LEVEL` and `LOG_PRETTY`. `LOG_PRETTY=true`
+needs `pino-pretty` installed.
+
+```ts
+import { logger } from '@pollium/readable/app/logger';
+
+logger.info('digest sent', { userId, notes: count });
+logger.error('digest failed', error, { userId });
+```
+
+Every answer carries `x-trace-id`: the caller's own when it is one printable token of up to 128
+characters, a new UUID otherwise. While the request runs, `traceId()` from `@pollium/readable/app/trace`
+returns it, and every log line carries it as `traceId`. Every answer of 500 or more is logged with its
+error and its trace id, while the caller gets only the code.
