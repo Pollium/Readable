@@ -54,6 +54,9 @@ onlyBuiltDependencies:
   - better-sqlite3
 ```
 
+Each install below runs in its package's folder, and the `package.json` after it is what you end up with,
+`@notes/contracts: "workspace:*"` included.
+
 </Step>
 <Step>
 
@@ -61,6 +64,10 @@ onlyBuiltDependencies:
 
 The contracts package is TypeScript source that both sides import. It names each route's method, path,
 input and output, and the errors the API may answer.
+
+```npm
+npm i @pollium/readable-contracts
+```
 
 ```json title="packages/contracts/package.json"
 {
@@ -106,6 +113,14 @@ export const noteRoutes = {
 <Step>
 
 ### The API
+
+```npm
+npm i @pollium/readable @pollium/readable-contracts fastify typeorm better-sqlite3 reflect-metadata typia
+```
+
+```npm
+npm i -D vite vite-node vitest typescript @types/node
+```
 
 ```json title="packages/api/package.json"
 {
@@ -316,6 +331,14 @@ The harness builds the app once per file and empties every table before each tes
 <Step>
 
 ### The web
+
+```npm
+npm i @pollium/readable-react @pollium/readable-contracts react react-dom react-router-dom typia
+```
+
+```npm
+npm i -D vite @vitejs/plugin-react typescript @types/react @types/react-dom @types/node
+```
 
 ```json title="packages/web/package.json"
 {
