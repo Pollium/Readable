@@ -1,0 +1,105 @@
+---
+title: Forms
+description: A form checked in the browser against its endpoint's input type, submitted like a mutation, with the API's field errors on their fields.
+---
+
+```tsx
+import { useForm } from '@pollium/readable-react/forms/useForm';
+
+const form = useForm(roadmapRoutes.createStep, {
+    initial: { title: '', description: '' },
+    path: { roadmapId },
+    copy: roadmapCopy,
+    onDone: (step) => onSaved(step)
+});
+
+<form onSubmit={form.handleSubmit}>
+    <TextField {...form.field('title')} label={t`Title`} />
+    <TextField {...form.field('description')} label={t`Description`} />
+    <Button type="submit" isPending={form.submitting}>Add</Button>
+    {form.submitError && <Alert>{form.submitError}</Alert>}
+</form>
+```
+
+The Vite plugin hands every `useForm(contract.endpoint, { ... })` a typia validator of the endpoint's input,
+so the browser refuses what the server would, before sending it. `validate` given by hand replaces it.
+
+- `field(name)` answers `{ name, value, onChange, onBlur, isInvalid, errorMessage }`, with `onChange` taking
+  the value, as HeroUI's fields do. A plain `<input>` calls `onChange(event.target.value)`.
+- A field is checked when it is left, and on every change after that; all of them on submit.
+- The form submits to its endpoint, with `path` filling its params, and refreshes like a
+  [mutation](/docs/web/mutations); `invalidates` refreshes more.
+
+<Callout type="warn">
+A form is validated only when written `useForm(contract.endpoint, { ... })`, with the endpoint named and the
+options inline. Anything else gets no validator unless it is given `validate`, and the server still refuses.
+</Callout>
+
+## When the API refuses
+
+- The field errors the API answered land on their fields.
+- `fieldOf: { 'Step::TitleTaken': 'title' }` puts a code on a field.
+- Anything else is `submitError`, described by `copy`.
+- `onFail(error, values)` runs after a failed submit, for a form that changes what it shows when its link no
+  longer works.
+
+## The form
+
+| Field | Is |
+|---|---|
+| `values`, `watch(name)`, `watch()` | the values now, one, or all of them |
+| `errors`, `isValid` | each field's message, and whether there is none |
+| `submitting`, `submitError` | whether it is on its way, and the copy of a refusal no field took |
+| `setValues(patch)` | changes some values |
+| `reset(values?)` | starts the form again from `values`; a later `reset()` goes back to them |
+| `setFieldError(name, message)` | puts the app's own message on a field until the field next changes; `null` takes it off |
+| `validateField(name)`, `validateFields(names?)` | check those fields now, show their errors, leave the others alone and answer whether they passed |
+| `handleSubmit(event?, { submit, fields })` | submits; with a second argument, once through another action and checking only `fields` |
+
+`validateFields(['fullName', 'password'])` checks one step of a form at a time, and `validateFields()` checks
+them all. `handleSubmit(event, { submit, fields })` is for a step with its own request or a second button: it
+does not refresh what the endpoint would, and the form's `onDone` and `onFail` still run.
+
+## A form with no endpoint
+
+A form with no endpoint hands its values to its own `submit`, and is validated only by the `validate` it is
+given:
+
+```ts
+const probe = useForm({
+    initial: { url: '' },
+    validate: typia.createValidate<EndpointInput>(),
+    submit: ({ url }) => probeHealth(url),
+    onDone: (health) => onConnected(health)
+});
+```
+
+What `submit` throws is handled as an endpoint's error: an `ApiError`'s fields land on their fields, anything
+else is `submitError`. With no `submit`, a valid submit only calls `onDone(undefined, values)`.
+
+## Messages
+
+A field's message comes from its type and tags, in English:
+
+| Key | English |
+|---|---|
+| `required` | `Required` |
+| `tooShort(min)` | `At least 3 characters` |
+| `tooLong(max)` | `At most 120 characters` |
+| `email` | `Invalid email` |
+| `format` | `Invalid format` |
+| `tooSmall(min)` | `At least 1` |
+| `wholeNumber` | `Must be a whole number` |
+| `invalid` | `Invalid value` |
+
+`copy.fields` in `mount` replaces any of them:
+
+```ts
+export const appCopy: AppCopy = {
+    ...,
+    fields: { required: 'Obligatorio', tooShort: (min) => `Al menos ${min} caracteres` }
+};
+```
+
+`typia` must be a dependency of the web: the plugin writes `import typia from 'typia'` into the web's own
+files.
