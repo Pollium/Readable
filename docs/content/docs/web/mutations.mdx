@@ -1,0 +1,62 @@
+---
+title: Mutations
+description: Changing data through an endpoint, and the queries a change refreshes on its own.
+---
+
+```ts
+import { useMutation } from '@pollium/readable-react/query/useMutation';
+
+const update = useMutation(issueRoutes.update, { path: { projectId, issueId } });
+
+await update.run({ body: { status: 'resolved' } });
+```
+
+`useMutation(endpoint, { path, base, invalidates, onSuccess, optimistic })` answers `{ run, loading, error,
+reset }`. `run({ path, query, body, headers })` sends the call, its `path` merged over the mutation's, and
+answers the endpoint's output. `onSuccess(data)` runs after it succeeds.
+
+- `run` throws the error and keeps it in `error`; `reset()` clears it.
+- `run` and `reset` are the same functions on every render, and the mutation is the same object while its
+  `loading` and `error` hold. `run` calls with the options of the last render.
+
+## What a mutation refreshes
+
+After it succeeds, a mutation refreshes every query on its branch of the path:
+
+```mermaid
+flowchart TD
+    P["/projects"] --> P1["/projects/1"]
+    P1 --> I["/projects/1/issues"]
+    I --> I9["/projects/1/issues/9"]
+    I9 --> C["/projects/1/issues/9/comments"]
+```
+
+`PATCH /projects/1/issues/9` refreshes `/projects/1/issues/9` and what is under it, its comments, and
+`/projects/1/issues`, `/projects/1` and `/projects` above it. A `DELETE` refreshes only what is above it,
+since what it removed is gone.
+
+- `invalidates: [projectRoutes.stats]` refreshes the queries of other endpoints as well.
+- `invalidate(projectRoutes.stats)` does it outside a mutation, and `invalidate()` with nothing refreshes
+  every query.
+- A query on screen asks again at once; one nobody is reading asks the next time it is read. An answer still
+  on its way when its query is refreshed is not taken as fresh when it lands.
+- `markStale(projectRoutes.stats)` refreshes nothing now: the queries it names keep their answer on screen
+  and ask again the next time a component mounts them. `markStale()` with nothing marks every query, for an
+  event that may have changed anything and should not set every screen asking at once.
+
+`invalidate` and `markStale` come from `@pollium/readable-react/query/useMutation`.
+
+## Optimistic changes
+
+```ts
+import { setData } from '@pollium/readable-react/query/data';
+
+const remove = useMutation(issueRoutes.remove, {
+    path: { projectId },
+    optimistic: (_, { path }) => setData(issueRoutes.list, { path }, (issues) => issues?.filter((issue) => issue.id !== path.issueId))
+});
+```
+
+`optimistic(input, { path, query })` changes what is on screen before the request leaves, and answers how to
+undo it, which `setData` and `updateData` already do. When the API refuses, the rollback runs before `run`
+throws and the branch refreshes, so the API's answer replaces anything the rollback could not put back.
