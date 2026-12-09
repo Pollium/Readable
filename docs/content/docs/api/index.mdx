@@ -1,0 +1,143 @@
+---
+title: An app
+description: Where every file of a Readable API goes, what is found on boot and what readable() starts.
+---
+
+Readable decides everything an API needs that is not business logic: where a file goes, how a route is
+mounted, how a body is validated, how an error is answered, how the app boots and how it is tested. Follow
+the layout and a module never touches anything outside its folder.
+
+<Files>
+  <Folder name="api" defaultOpen>
+    <File name="package.json" />
+    <File name="tsconfig.json" />
+    <File name="vite.config.ts" />
+    <Folder name="src" defaultOpen>
+      <File name="server.ts" />
+      <Folder name="modules" defaultOpen>
+        <Folder name="notes" defaultOpen>
+          <Folder name="controllers"><File name="Note.ts" /></Folder>
+          <Folder name="models"><File name="Note.ts" /></Folder>
+          <Folder name="services"><File name="Note.ts" /></Folder>
+          <Folder name="events"><File name="NoteEvents.ts" /></Folder>
+          <Folder name="queues"><File name="DigestQueue.ts" /></Folder>
+          <Folder name="gateways"><File name="NoteGateway.ts" /></Folder>
+          <Folder name="tools"><File name="NoteTools.ts" /></Folder>
+          <Folder name="contracts"><File name="types.ts" /></Folder>
+          <Folder name="tests"><File name="Note.test.ts" /></Folder>
+        </Folder>
+      </Folder>
+    </Folder>
+    <Folder name="tests"><File name="setup.ts" /></Folder>
+  </Folder>
+</Files>
+
+| Folder | Holds | On boot |
+|---|---|---|
+| `controllers/` | one controller per file, as its default export | found and mounted |
+| `models/` | one entity per file | found and given to TypeORM |
+| `events/` | one event group per file | found and subscribed |
+| `queues/` | one queue per file | found, and its worker started |
+| `gateways/` | one gateway per file | found and mounted |
+| `tools/` | one tool group per file | found and handed to `afterMount` |
+| `services/` | the business logic | never discovered |
+| `contracts/` | types the module keeps to itself | never discovered |
+| `tests/` | `*.test.ts` | run by Vitest |
+
+Discovery imports every `.ts` and `.js` file in the six discovered folders and takes its default export; a
+`.d.ts`, a `.map` or a `.test.*` file is skipped. There is no file to register a module in. Never put a
+helper or a base class in those folders: it is imported and mounted too.
+
+## The files beside `src`
+
+```json title="package.json"
+{
+  "name": "@notes/api",
+  "type": "module",
+  "scripts": {
+    "dev": "vite-node --watch src/server.ts",
+    "start": "vite-node src/server.ts",
+    "test": "vitest run"
+  }
+}
+```
+
+The package's scope names the app. `@notes/api` is `notes`, and its event bus channel is `notes:events`;
+`readable({ name })` names it otherwise.
+
+```json title="tsconfig.json"
+{ "extends": "@pollium/readable/tsconfig.json" }
+```
+
+```ts title="vite.config.ts"
+import { readableConfig } from '@pollium/readable/app/vite';
+
+export default readableConfig();
+```
+
+The API runs through Vite, under `vite-node` and Vitest, so discovery can load TypeScript and the body of
+each route is validated. `readableConfig(overrides)` is the whole Vite config:
+
+- the plugins that write a typia validator for every `@Body()` and `@Query()` of a controller;
+- the `@` alias for `src` and `@tests` for `tests`;
+- tests under `src/**/*.test.ts`, with `tests/setup.ts` when it exists;
+- Readable itself run through Vite, so it can import the app's TypeScript;
+- `vite build`, described in [Builds](/docs/api/builds).
+
+Pass only what the app adds: `readableConfig({ test: { restoreMocks: true } })`.
+
+## The server
+
+```ts title="src/server.ts"
+import 'reflect-metadata';
+import { readable } from '@pollium/readable/app/readable';
+import { listen } from '@pollium/readable/app/Application';
+
+listen(readable());
+```
+
+`readable(options)` reads its [configuration](/docs/api/configuration) from the environment and returns an
+`Application`. `listen` starts it, and stops it on `SIGTERM` and `SIGINT`. Building the app goes in this
+order:
+
+```mermaid
+flowchart TD
+    A["CORS, rate limits, compression"] --> B["options.plugins"]
+    B --> C["discover src/modules"]
+    C --> D["open the database, then afterDatabase"]
+    D --> E["mount controllers and /health"]
+    E --> F["open the websocket and mount gateways"]
+    F --> G["subscribe event groups"]
+    G --> H["afterMount"]
+    H --> I["start the queues' workers"]
+```
+
+Every answer carries an `x-trace-id` header, and every log line written while the request runs carries
+it as `traceId`.
+
+## A module
+
+A module is a folder under `src/modules`, named after its domain. Its controllers only say which route
+calls which piece of logic; the logic is a service, a plain class the controller makes:
+
+```ts title="src/modules/notes/controllers/Note.ts"
+import NoteService from '../services/Note';
+import { Route, Status } from '@pollium/readable/http/Controller';
+import { Body } from '@pollium/readable/http/params';
+import { AuthenticatedController } from '@pollium/readable/auth/guards';
+import { CurrentUser } from '@pollium/readable/auth/params';
+import { CreateNoteInput, noteRoutes } from '@notes/contracts/notes';
+
+export default class NoteController extends AuthenticatedController{
+    #notes = new NoteService();
+
+    @Route(noteRoutes.create)
+    @Status(201)
+    create(@CurrentUser() userId: string, @Body() input: CreateNoteInput){
+        return this.#notes.create(userId, input);
+    }
+}
+```
+
+A module that reacts to another domain hears that domain's [events](/docs/api/events), with one event
+group per domain in its own `events/` folder.

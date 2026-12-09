@@ -1,4 +1,4 @@
 {
   "title": "Documentation",
-  "pages": ["index", "quickstart", "contracts"]
+  "pages": ["index", "quickstart", "contracts", "api"]
 }
