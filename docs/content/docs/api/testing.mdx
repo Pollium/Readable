@@ -1,0 +1,96 @@
+---
+title: Testing
+description: Testing an API through its routes, against a real database, with one helper per request.
+---
+
+A test calls a route as the web would, by its contract, against the app's real database. Vitest finds
+`src/**/*.test.ts`, and runs `tests/setup.ts` first when it exists.
+
+## The setup
+
+```ts title="tests/setup.ts"
+import 'reflect-metadata';
+import pg from 'pg';
+
+const schema = `test_${process.env.VITEST_POOL_ID ?? '1'}`;
+
+Object.assign(process.env, {
+    PORT: '0',
+    DATABASE_URL: 'postgres://notes:notes@localhost:5432/notes',
+    DATABASE_SCHEMA: schema,
+    JWT_SECRET: 'test-secret',
+    LOG_LEVEL: 'silent'
+});
+
+const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await client.connect();
+await client.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
+await client.end();
+```
+
+Each Vitest pool gets a schema of its own, so test files run in parallel without seeing each other's rows.
+On SQLite, the setup sets `DATABASE_URL: 'sqlite::memory:'` and needs no schema.
+
+## A test
+
+```ts title="src/modules/notes/tests/Note.test.ts"
+import { describe, expect, it } from 'vitest';
+import { readable } from '@pollium/readable/app/readable';
+import { useApp } from '@pollium/readable/testing/harness';
+import { expectError, request } from '@pollium/readable/testing/request';
+import { noteRoutes } from '@notes/contracts/notes';
+
+const userId = '01a259ba-4fc3-7750-a021-3a2d51257833';
+
+describe('NoteController', () => {
+    const ctx = useApp({ createApp: () => readable(), schema: process.env.DATABASE_SCHEMA });
+
+    it('creates a note for its owner', async () => {
+        const res = await request(ctx.app, noteRoutes.create, { as: userId, body: { title: 'a', body: '' } });
+
+        expect(res.status).toBe(201);
+        expect(res.data().title).toBe('a');
+    });
+
+    it('refuses a stranger', async () => {
+        expectError(await request(ctx.app, noteRoutes.list), 401, 'Auth::Unauthorized');
+    });
+});
+```
+
+`useApp({ createApp, schema })`:
+
+- builds the app once per file, with no queue workers, and stops it after the last test;
+- before each test, stubs `BaseQueue.prototype.add` and empties the database: it truncates every table of
+  `schema` on Postgres, and refuses to run without one or on `public`; on SQLite it deletes every row of
+  every table;
+- after each test, waits for every event handler still running.
+
+It answers `{ app, dataSource, resetDb, close }`. `onBeforeAll`, `onBeforeEach` and `onReset(dataSource)`
+seed what every test of the file needs.
+
+## Requests
+
+`request(app, endpoint, { as, body, params, query, headers })` calls a route through Fastify's `inject`,
+with no network:
+
+- `as` signs the request in as that user, with the app's `signTestToken` when it has one and Readable's
+  JWT otherwise. `authHeader(userId)` is the header of a Readable JWT, for a call made some other way.
+- `params` fill the endpoint's `:params`, and `query` its query string.
+- It answers `{ status, body, json(), data() }`; `data()` is the answer's `data`, typed by the endpoint.
+
+`expectError(res, status, code)` checks a refusal. `route(method, path)` makes an endpoint for a route the
+contracts do not hold.
+
+## What lives in Redis
+
+- Limits are counted in Redis when the app has it: spy on `rateLimitStore.incr` from
+  `@pollium/readable/testing/rate-limit` to let every request in, or to answer one past the limit. Without
+  Redis they are counted in memory, and `memoryRateLimitStore.incr` is the one to spy on.
+- Session cutoffs live in Redis when the app has it, and in memory otherwise. Spy on
+  `sessionCutoffs.cutoffOf` and `sessionCutoffs.cut` from `@pollium/readable/auth/sessions` to keep a Redis
+  app's in memory.
+- Install spies before each test when a suite calls `vi.restoreAllMocks()`.
+
+Under Vitest, the event bus stays in the process unless the test chose a transport, so parallel files
+never hear each other's events.
