@@ -1,3 +1,4 @@
+import { remarkMdxMermaid } from 'fumadocs-mermaid';
 import { defineConfig, defineDocs } from 'fumadocs-mdx/config';
 import { metaSchema, pageSchema } from 'fumadocs-core/source/schema';
 
@@ -10,4 +11,6 @@ export const docs = defineDocs({
     meta: { schema: metaSchema }
 });
 
-export default defineConfig();
+export default defineConfig({
+    mdxOptions: { remarkPlugins: [remarkMdxMermaid] }
+});
