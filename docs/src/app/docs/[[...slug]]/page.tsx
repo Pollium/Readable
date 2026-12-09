@@ -1,4 +1,4 @@
-import { source } from '@/lib/source';
+import { getPageImage, source } from '@/lib/source';
 import { repository } from '@/lib/layout.shared';
 import { getMDXComponents } from '@/components/mdx';
 import { notFound } from 'next/navigation';
@@ -45,5 +45,9 @@ export const generateMetadata = async (props: PageProps<'/docs/[[...slug]]'>): P
     const page = source.getPage(slug);
     if(!page) notFound();
 
-    return { title: page.data.title, description: page.data.description };
+    return {
+        title: page.data.title,
+        description: page.data.description,
+        openGraph: { images: getPageImage(page).url }
+    };
 };
