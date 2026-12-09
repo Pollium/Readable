@@ -239,7 +239,8 @@ Every upload and form parameter of a handler shares one read of the parts, in an
   `MiddlewareFn`, `(req, reply) => void | Promise<void>`, and refuses by throwing.
 - A named guard made of others is `chain(a, b)`, which waits for each before the next. Never call a guard
   inside another without `await`: the next one reads what the first had not written yet.
-- `ParamGuardRoute('orgId', assert)` signs the caller in and checks a membership for a route param.
+- `ParamGuardRoute('orgId', assert)` checks a membership for a route param. It signs the caller in itself
+  only when no guard before it has, so on an `AuthenticatedController` the session is verified once.
 - `SocketAuthenticatedRoute` is the guard for gateways: it reads the token from the first
   `Sec-WebSocket-Protocol` entry, then from `?token=`. `SocketOptionalAuthenticatedRoute` lets a socket
   with no token in, as `OptionalAuthenticatedRoute` does.
