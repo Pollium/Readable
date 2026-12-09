@@ -27,8 +27,9 @@ Your repository's own guide links to them and describes only your business:
 ```md title="AGENTS.md"
 # Notes
 
-Built on Readable. Before changing the API, read `node_modules/@pollium/readable/AGENTS.md`; before
-changing the web, read `node_modules/@pollium/readable-react/AGENTS.md`. They win over anything else.
+Built on Readable. Before changing the API, read
+`node_modules/@pollium/readable/AGENTS.md`; before changing the web, read
+`node_modules/@pollium/readable-react/AGENTS.md`. They win over anything else.
 
 - Contracts: `packages/contracts/src`, shared by both sides
 - API: `packages/api/src/modules/<module>`
@@ -69,11 +70,12 @@ Each one is meant to be pasted as it is, with the names in brackets changed.
 ### Start an app
 
 ```text
-Create a pnpm workspace for an app called [notes] on Readable, with packages/contracts,
-packages/api and packages/web, following https://readable.pollium.io/docs/quickstart.mdx.
-Use SQLite for now (DATABASE_URL=sqlite:./[notes].sqlite) and no Redis. Add an AGENTS.md
-that points at the guides in node_modules, and run the API's tests and the web's build
-before you finish.
+Create a pnpm workspace for an app called [notes] on Readable, with
+packages/contracts, packages/api and packages/web, following
+https://readable.pollium.io/docs/quickstart.mdx. Use SQLite for now
+(DATABASE_URL=sqlite:./[notes].sqlite) and no Redis. Add an AGENTS.md that
+points at the guides in node_modules, and run the API's tests and the web's
+build before you finish.
 ```
 
 ### Add a module
@@ -82,8 +84,8 @@ before you finish.
 Add a [comments] module, following node_modules/@pollium/readable/AGENTS.md:
 - its routes and an error table in packages/contracts/src/[comments].ts;
 - a model, a service and a controller in packages/api/src/modules/[comments];
-- tests in packages/api/src/modules/[comments]/tests that call each route by its contract,
-  as its owner and as a stranger.
+- tests in packages/api/src/modules/[comments]/tests that call each route by its
+  contract, as its owner and as a stranger.
 A comment belongs to a note and to its author; only the author may delete it.
 Keep the controller to which route calls which service method.
 ```
@@ -91,36 +93,40 @@ Keep the controller to which route calls which service method.
 ### Add a page
 
 ```text
-Add a page at [/notes/:noteId/comments] that lists a note's comments and adds one, following
-node_modules/@pollium/readable-react/AGENTS.md. Read the list with useQuery, add with useForm
-on the contract's endpoint, describe every error with copyFor, and draw the states with
-QueryState. Do not write fetch calls, reload after the form, or compare error codes by hand.
+Add a page at [/notes/:noteId/comments] that lists a note's comments and adds
+one, following node_modules/@pollium/readable-react/AGENTS.md. Read the list
+with useQuery, add with useForm on the contract's endpoint, describe every error
+with copyFor, and draw the states with QueryState. Do not write fetch calls,
+reload after the form, or compare error codes by hand.
 ```
 
 ### Make it live
 
 ```text
 Make the comments of a note live: add a gateway to the contracts, mount it in
-packages/api/src/modules/[comments]/gateways behind SocketAuthenticatedRoute, send
-"comment.created" to the note's room when one is created, and on the web hand that frame to
-the list query's set with useChannel. Follow both AGENTS.md guides.
+packages/api/src/modules/[comments]/gateways behind SocketAuthenticatedRoute,
+send "comment.created" to the note's room when one is created, and on the web
+hand that frame to the list query's set with useChannel. Follow both AGENTS.md
+guides.
 ```
 
 ### Move an Express route
 
 ```text
 Move [routes/notes.ts] from Express to Readable, following
-node_modules/@pollium/readable/AGENTS.md: the path and the types go to the contracts, the
-logic to a service, validation to the input type, and each error to an error table. Keep
-every path, status and error the web relies on, and prove it with tests through the routes.
+node_modules/@pollium/readable/AGENTS.md: the path and the types go to the
+contracts, the logic to a service, validation to the input type, and each error
+to an error table. Keep every path, status and error the web relies on, and
+prove it with tests through the routes.
 ```
 
 ### Review a change
 
 ```text
 Review the diff against node_modules/@pollium/readable/AGENTS.md and
-node_modules/@pollium/readable-react/AGENTS.md. List what does not follow them, the
-layout first, then anything the framework already does that the change does by hand.
+node_modules/@pollium/readable-react/AGENTS.md. List what does not follow them,
+the layout first, then anything the framework already does that the change does
+by hand.
 ```
 
 ## When it goes wrong
