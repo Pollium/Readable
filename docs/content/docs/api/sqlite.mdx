@@ -1,0 +1,64 @@
+---
+title: SQLite
+description: Running an API on one SQLite file, and what changes when it does.
+---
+
+An API runs on SQLite when its `DATABASE_URL` starts with `sqlite:`, through `better-sqlite3`, which the app
+installs:
+
+```bash
+DATABASE_URL=sqlite:./notes.sqlite     # a file
+DATABASE_URL=sqlite::memory:           # memory, gone when the process ends
+```
+
+Any other URL is Postgres. The models, the queries in `database/queries` and the error answers work the
+same on both, with the differences below. Without Redis and on SQLite, events stay in the process: see
+[Events](/docs/api/events).
+
+## What changes
+
+- Each connection gets a `uuidv7()` SQL function, so the id's default works there too.
+- `@JsonColumn` is `simple-json` instead of `jsonb`.
+- `DATABASE_SCHEMA` and `timestamptz` are ignored, and dates are `datetime`.
+- `advisoryLock` does nothing, since transactions already run one at a time. `isUniqueViolation`
+  recognises SQLite's unique and primary key errors. `recentDates` and `countPerDay` count days in UTC.
+- Insert entities made with `create()` or `new`, which carry their id. `insert({ ... })` of a plain object
+  without an id fails there: TypeORM reads the new row back by its id on SQLite, and it has none.
+- A table whose name starts with `sqlite_` is refused, so no model is called `Sqlite...`.
+
+## One transaction at a time
+
+SQLite has one connection, so Readable runs every transaction on it one at a time, whoever opens it:
+`dataSource.transaction`, `Model.getRepository().manager.transaction`, the one TypeORM opens for `save()`
+and `remove()`, and a query runner's `startTransaction()`. The next waits until the open one commits or
+rolls back, and one that throws rolls back and lets the next in.
+
+A statement outside any transaction waits too, so it never runs between another's writes: on one
+connection it would run inside that transaction, see writes that may still roll back, and roll back with
+them.
+
+- Inside a transaction, query through the manager it hands you; a transaction opened through it is a
+  savepoint.
+- Inside `dataSource.transaction`, or the root manager's, the root manager and the models' own methods
+  (`Note.findOneBy`, `note.save()`) go through it as well, as far as `AsyncLocalStorage` follows the
+  callback.
+- Anywhere else, in a query runner's own transaction or a TypeORM listener or subscriber, a statement
+  through another manager waits for the transaction it is inside, which cannot end first.
+
+So a wait for the connection is bounded. Once one holder has kept it for `connectionWaitMs` while a
+statement waited, the statement fails with `ConnectionWaitError` from `@pollium/readable/app/errors`,
+which names the cause, is logged, and is answered `500 Server::Internal`. The clock starts again each
+time the connection changes hands, and the transaction holding the connection is untouched: one whose
+callback catches the error still commits.
+
+```ts
+listen(readable({ database: { connectionWaitMs: 10_000 } }));
+```
+
+`connectionWaitMs` is 30 seconds by default, and `0` waits without a bound.
+
+## Tests
+
+A test on SQLite sets `DATABASE_URL: 'sqlite::memory:'` and gives the harness no `schema`. The harness then
+deletes every row of every table before each test instead of truncating a schema: see
+[Testing](/docs/api/testing).
