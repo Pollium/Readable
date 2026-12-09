@@ -1,0 +1,74 @@
+---
+title: Errors
+description: Describing every code an API answers, per error table, with copy that must exist for each cause.
+---
+
+A refusal reaches the web as an `ApiError` with the code the API answered. The web never compares codes by
+hand: it describes them with copy keyed by the same error tables the API throws.
+
+```ts title="src/modules/issues/i18n/errors.ts"
+import { copyFor } from '@pollium/readable-react/errors/copy';
+import { IssueErrors } from '@app/contracts/issues';
+
+export const issueCopy = copyFor(IssueErrors, {
+    NotFound: 'This issue no longer exists',
+    Locked: () => t`Someone else is changing it`
+});
+```
+
+```ts
+issueCopy(list.error);                     // a string, or null when there is no error
+issueCopy.with(projectCopy)(detail.error); // the copy of both tables
+```
+
+- A table cause with no copy does not compile.
+- A function is read when the error is described, so copy follows the language.
+- A code with a detail, `Issue::Locked:3`, is described by its cause's copy.
+
+## The app's copy
+
+What a table does not name falls to the app's `copy`, given to `mount`:
+
+```ts title="src/shared/i18n/errors.ts"
+import { AppCopy } from '@pollium/readable-react/errors/copy';
+
+export const appCopy: AppCopy = {
+    offline: 'You are offline',
+    unknown: (code) => `Something went wrong (${code})`,
+    codes: {
+        'Auth::Unauthorized': 'Sign in to continue',
+        'Auth::InvalidToken': 'Your session ended, sign in again',
+        'RateLimit::TooManyRequests': 'Too many tries, wait a moment',
+        'Request::InvalidId': 'That link is broken',
+        'Request::InvalidPagination': 'That page does not exist',
+        'Request::FileMissing': 'Choose a file',
+        'Request::FileTooLarge': 'That file is too large',
+        'Request::ValidationFailed': 'Check the fields',
+        'Server::Internal': 'Something went wrong on our side',
+        'Database::UniqueViolation': 'That already exists'
+    }
+};
+```
+
+- It needs every code Readable answers: `Auth::*`, `RateLimit::*`, `Request::*` of `RequestErrors` and
+  `Server::*`, and the copy for `offline` and `unknown`.
+- It may name the `Database::*` codes and `Request::NotFound`, `Request::Malformed`, `Request::BodyTooLarge`
+  and `Request::UnsupportedMediaType`; without them those are `unknown`.
+- It may add codes several modules share.
+- `unknown` may be `(code) => string`, to name the code it could not describe.
+- `describeError(error)` reads only the app's copy.
+- `fields` replaces the English messages of a form's fields: see [Forms](/docs/web/forms#messages).
+
+## `ApiError`
+
+| Field | Is |
+|---|---|
+| `status` | the answer's status, `0` for a network error |
+| `code` | the code, without its detail |
+| `message` | the code as the API answered it, detail included |
+| `fields` | the field errors the API answered, `{ title: 'Required' }` |
+| `body` | the answer's body as it came |
+| `isNetworkError` | `true` when no answer came, `status` being `0`: offline, a dropped connection or a timeout |
+
+A call that ran out of time is `Network::Timeout`, a network error: its copy is `offline` unless a table or
+the app's `codes` names it.
