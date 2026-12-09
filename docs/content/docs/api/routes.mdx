@@ -1,0 +1,212 @@
+---
+title: Routes
+description: How a controller mounts a route, what a handler's return value answers and every parameter it can take.
+---
+
+A route's path and types live in the [contracts](/docs/contracts). A controller says which handler
+answers it:
+
+```ts title="src/modules/notes/controllers/Note.ts"
+import NoteService from '../services/Note';
+import { Route, Status } from '@pollium/readable/http/Controller';
+import { Body, IdParam, Pagination, Query } from '@pollium/readable/http/params';
+import { AuthenticatedController } from '@pollium/readable/auth/guards';
+import { CurrentUser } from '@pollium/readable/auth/params';
+import { CreateNoteInput, NoteFilter, noteRoutes } from '@notes/contracts/notes';
+
+export default class NoteController extends AuthenticatedController{
+    #notes = new NoteService();
+
+    @Route(noteRoutes.list)
+    list(@CurrentUser() userId: string, @Query() filter: NoteFilter){
+        return this.#notes.list(userId, filter);
+    }
+
+    @Route(noteRoutes.create)
+    @Status(201)
+    create(@CurrentUser() userId: string, @Body() input: CreateNoteInput){
+        return this.#notes.create(userId, input);
+    }
+
+    @Route(noteRoutes.get)
+    get(@CurrentUser() userId: string, @IdParam('id') id: string){
+        return this.#notes.get(userId, id);
+    }
+}
+```
+
+A controller is the default export of a file in `controllers/`. It extends `BaseController` from
+`@pollium/readable/http/Controller`, or `AuthenticatedController` when every route needs a session.
+
+## Mounting
+
+- `@Route(endpoint)` mounts at the endpoint's own path, with its method. That path is absolute.
+- `@Route('/latest')`, or `@Route('/latest', 'POST')`, mounts under `/<module>`: in `modules/notes`, it
+  is `/notes/latest`. `@Controller('/prefix')` on the class replaces `/<module>`.
+- `@Route(path, { method, bodyLimit })` sets a body limit, in bytes, for that route.
+- `@Route(endpoint, { body: 'stream' })` hands `@Body() body: Readable` the request stream unread, for any
+  content type and before it has all arrived. No body limit applies, and an empty request is an empty
+  stream.
+
+## Answers
+
+The handler's return value is the answer:
+
+| Returned | Answered |
+|---|---|
+| a value | `200 { data }` |
+| `undefined` or `null` | `204`, with no body |
+| `new Paginated(items, page, total)` | `200 { data, meta }`, `meta` being `{ total, limit, offset }` |
+| `new RawResponse(body, contentType, status?, headers?)` | the body as it is |
+| `new RedirectResponse(url, status?)` | a redirect to `url`, `302` unless `status` says otherwise |
+| `download(body, options)` | a file, below |
+
+`@Status(code)` replaces the success status, as `@Status(201)` on a create. An error thrown from a
+handler, or from anything it calls, is answered as [Errors](/docs/api/errors) describes.
+
+- `new Paginated(items, page, total, extra)` merges `extra` into `meta`, and `total`, `limit` and `offset`
+  win over keys of the same name. `PageOf<T, Extra>` types it on the web.
+- A `RawResponse` body is a string, a `Buffer`, a `Uint8Array` or a `Readable`, piped as it comes. A
+  `Vary` in its headers adds to the one CORS and compression set.
+- A stream that fails before its first byte is answered as an error, `{ error }` in JSON with the error's
+  status and none of the stream's own headers. After its first byte, the connection is cut.
+
+### Files
+
+```ts
+import { download } from '@pollium/readable/http/download';
+
+@Route(noteRoutes.export)
+async export(@CurrentUser() userId: string, @IdParam('id') id: string){
+    const pdf = await this.#notes.pdf(userId, id);
+    return download(pdf, { filename: 'Notes — December.pdf', contentType: 'application/pdf' });
+}
+```
+
+`download(body, { filename, contentType, disposition, length, cache, headers })` is the `RawResponse` of
+a file:
+
+- `Content-Disposition` is `attachment`, or `inline` with `disposition: 'inline'`, with an ASCII
+  `filename=` and an RFC 5987 `filename*=` when the name needs one;
+- `X-Content-Type-Options: nosniff`;
+- `Content-Length` when it is given or the body is in memory;
+- `Cache-Control` from `cache`.
+
+### Compression
+
+An answer in memory over 1 KB of JSON, text, XML, JavaScript or SVG is compressed with brotli when the
+client takes it, and gzip otherwise. A stream is never compressed, nor a body that already has a
+`Content-Encoding`, nor a `206` with `Content-Range`.
+
+## Parameters
+
+A handler takes its inputs from parameter decorators and never reads `req`:
+
+| Decorator | Gives |
+|---|---|
+| `@Body()` | the body, validated and pruned against its type; a bad body is `400 Request::ValidationFailed` |
+| `@IdParam('id')`, `@IdQuery('id')`, `@OptionalIdQuery('id')` | a UUID, lowercased, or what `ids` accepts, as written; anything else is `400 Request::InvalidId` |
+| `@OrdinalParam('n')` | a positive integer; anything else is `400 Request::InvalidId` |
+| `@Param('name')`, `@Query('name')` | one value, as sent |
+| `@Query()` | the whole query, decoded and validated against its type |
+| `@Header('If-None-Match')` | one request header, in any case, its first value |
+| `@Ip()`, `@UserAgent()` | the client's address after `trustProxy`, and its user agent |
+| `@Pagination({ defaultLimit, maxLimit })` | `{ limit, offset }`, 50 and 100 by default |
+| `@UploadedFile({ field, maxBytes, accept })` | `{ filename, buffer, field, mimetype }` |
+| `@FormFields()` | the form's other fields; a repeated name is a list |
+| `@CurrentUser()`, `@SessionExpiresAt()` | the signed-in user's id, and when the session ends |
+| `@CurrentPrincipal()`, `@Token()` | the whole principal, and the raw token |
+| `@Owned(Service, 'id')` | `new Service().getOwned(userId, id)`, the entity the user owns |
+| `@Req()`, `@Reply()` | the raw request and reply, for what nothing above covers |
+
+The decorators of the session come from `@pollium/readable/auth/params`; every other one from
+`@pollium/readable/http/params`.
+
+### The body
+
+```ts
+create(@Body() input: CreateNoteInput){ ... }
+```
+
+The Vite plugin rewrites exactly this shape, `@Body() name: Type` with a named type, into a typia
+validator of `Type`. It does so only in `src/modules/*/controllers/*.ts`. The body is checked against the
+type and its [tags](/docs/contracts#validation-tags), and keys the type does not name are dropped. A bad
+body is answered with an error per field:
+
+```json
+{ "error": "Request::ValidationFailed", "errors": { "title": "Required" } }
+```
+
+Each field gets the first of its errors: `Required`, `At least 3 characters`, `At most 120 characters`,
+`Invalid email`, `Invalid format`, or `Expected <type>` for anything else.
+
+`@Body(validate)` takes a validator by hand, anywhere.
+
+### The query
+
+`@Query() query: Type`, written the same way, is rewritten into typia's query decoder: `?limit=5` is the
+number `5`, `?tag=a&tag=b` fills `tag: string[]`, and only the keys `Type` names reach the handler. `Type`
+holds only primitives and lists of them. A generic or inline type, such as `Record<string, string>`, gets
+the raw query as Fastify parsed it, every value a string.
+
+The endpoint declares the same type, so the web sends what the handler reads:
+
+```ts
+export const noteRoutes = {
+    list: get<Note[], NoteFilter>('/notes')
+};
+```
+
+### Pagination
+
+`@Pagination()` reads `?limit=` and `?offset=`, or `?page=` from 1, which it turns into an offset. A limit
+past `maxLimit` is cut to it. A limit under 1, a negative offset, anything that is not a whole number, or
+`page` beside `offset`, is `400 Request::InvalidPagination`.
+
+```ts
+@Route(noteRoutes.list)
+async list(@CurrentUser() userId: string, @Pagination() page: Page){
+    const [items, total] = await this.#notes.page(userId, page);
+    return new Paginated(items, page, total);
+}
+```
+
+### Uploads
+
+`@UploadedFile()` and `@FormFields()` read a multipart body, once the app registers `@fastify/multipart`
+in `plugins`:
+
+```ts
+@Route(noteRoutes.attach)
+attach(
+    @IdParam('id') id: string,
+    @UploadedFile({ field: 'file', maxBytes: 10 * 1024 * 1024, accept: 'image/*' }) file: UploadedFile,
+    @FormFields() fields: FormValues
+){ ... }
+```
+
+- `field` names the part; without it, the first file is taken.
+- A file over `maxBytes`, or the plugin's `limits.fileSize`, stops being read and is `413
+  Request::FileTooLarge`.
+- A file outside `accept` (`'image/*'`, `'image/png'` or a list) is `400 Request::ValidationFailed`, with
+  the field's error.
+- No file for the field is `400 Request::FileMissing`.
+
+Every upload and form parameter of a handler shares one read of the parts, in any order.
+
+## Owned entities
+
+`@Owned(Service, 'id')` loads the entity of a route param through the service, as the signed-in user:
+
+```ts
+export default class NoteService{
+    getOwned(userId: string, id: string): Promise<Note>{
+        return findOrThrow(Note, { id, ownerId: userId }, NoteErrors.NotFound);
+    }
+}
+
+@Route(noteRoutes.update)
+update(@Owned(NoteService, 'id') note: Note, @Body() input: UpdateNoteInput){
+    return this.#notes.update(note, input);
+}
+```
