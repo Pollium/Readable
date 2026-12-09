@@ -1,0 +1,42 @@
+---
+title: Session
+description: Signing in and out on the web, where the token is kept, and every way a session ends by itself.
+---
+
+```ts
+import { session, useSession } from '@pollium/readable-react/session/session';
+
+const signIn = useMutation(sessionRoutes.signIn);
+
+const { token } = await signIn.run({ body: { email, password } });
+session.start(token);
+```
+
+`session.start(token)` signs in, `session.end()` signs out, and `useSession()` renders again on each,
+answering the token or `null`. A guest on a protected page who signs in goes back to where they were going.
+
+- The token is kept in `localStorage`, under `<name>.session` or the `sessionKey` given to `mount`, and sent
+  as a bearer token on every call and socket.
+- `legacyKeys: ['authToken']` moves a token kept under an old key on the first read, once, and empties the
+  old keys. A token under the session key wins.
+
+## When a session ends by itself
+
+- The API answers `401 Auth::Unauthorized` or `Auth::InvalidToken` to the token it was sent.
+- A gateway closes the socket with `4401`.
+- Another tab signs out.
+
+A call still on its way with an old token never ends a session started after it.
+
+## What a query does when it ends
+
+Every query forgets what it loaded. Then:
+
+- A query last asked with the token is not asked again without it, which would only be refused. It answers
+  `401 Auth::Unauthorized` without a request until the next session, a `reload()`, or a component that mounts
+  on it after the session ended.
+- A query asked without a token asks again at once.
+- `clearData()` or `removeData()` while there is no session keeps it that way, so an app can forget its
+  answers on sign-out without a request for each query on screen.
+
+The guards take the protected pages away, and the user lands on `signIn`.
