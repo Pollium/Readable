@@ -1,0 +1,148 @@
+---
+title: Contracts
+description: The routes, error tables and gateways an API and its web share, written once in their own package.
+---
+
+An app keeps its contracts in a package of its own, `@app/contracts`, that the API and the web both
+import. It holds types and a few plain objects, nothing that runs on one side only. Readable's own
+building blocks for it come from `@pollium/readable-contracts`.
+
+```ts title="contracts/src/issues.ts"
+import { del, get, patch, post } from '@pollium/readable-contracts/routing';
+import { defineErrors } from '@pollium/readable-contracts/errors';
+import { gateway } from '@pollium/readable-contracts/gateway';
+
+export const IssueErrors = defineErrors({ domain: 'Issue', causes: { NotFound: 404, Locked: 409 } });
+
+export const issueRoutes = {
+    list: get<Issue[], IssueFilter>('/projects/:projectId/issues'),
+    get: get<Issue>('/projects/:projectId/issues/:issueId'),
+    create: post<CreateIssueInput, Issue>('/projects/:projectId/issues'),
+    update: patch<UpdateIssueInput, Issue>('/projects/:projectId/issues/:issueId'),
+    remove: del('/projects/:projectId/issues/:issueId')
+};
+
+export const issueGateway = gateway<IssueFrames, IssueMessages>('/projects/live');
+```
+
+## Routes
+
+An endpoint is a method, a path and the types of what goes in and comes out:
+
+| Function | Endpoint |
+|---|---|
+| `get<Output, Query>(path)` | a `GET`, with no body |
+| `post<Input, Output, Query>(path)` | a `POST` that takes `Input` |
+| `patch<Input, Output, Query>(path)` | a `PATCH` that takes `Input` |
+| `put<Input, Output, Query>(path)` | a `PUT` that takes `Input` |
+| `del<Output, Query>(path)` | a `DELETE`, with no body |
+
+- The path is absolute, with a `:name` for each param. The API mounts the route at that path, and the web
+  fills each param from `path: { name }`.
+- `Output` is what the handler returns, before the API wraps it in `{ data }`. `void`, the default for
+  every method but `get`, is an answer with no body.
+- `Query` types the query string. An endpoint that declares none takes any object as its query.
+- `InputOf<E>`, `OutputOf<E>` and `QueryOf<E>` name the types of an endpoint.
+
+A query type holds only primitives and lists of them, since the API decodes it from the url:
+
+```ts
+import { tags } from 'typia';
+
+export interface IssueFilter{
+    status?: 'open' | 'resolved';
+    tag?: string[];
+    limit?: number & tags.Type<'uint32'>;
+}
+```
+
+### Validation tags
+
+The API validates a body, and the web a form, with [typia](https://typia.io), from the input type alone.
+A rule beyond the type itself goes in a JSDoc tag or a typia tag:
+
+```ts
+export interface CreateIssueInput{
+    /**
+     * @minLength 1
+     * @maxLength 120
+     */
+    title: string;
+    /** @format email */
+    reporter?: string;
+    priority: number & tags.Minimum<1> & tags.Maximum<5>;
+}
+```
+
+## Envelopes
+
+`@pollium/readable-contracts/http` types what travels on the wire:
+
+| Type | Is |
+|---|---|
+| `ApiResponse<T>` | a success, `{ data, meta? }` |
+| `ApiError` | a refusal, `{ error, errors? }`: the code, and an error per field when the body was invalid |
+| `PageQuery` | `{ limit?, offset?, page? }` |
+| `PageOf<T, Extra>` | a page as the web reads it, `{ items, meta }` |
+| `PageMeta<Extra>` | `{ total, limit, offset }`, and whatever `Extra` adds |
+
+An endpoint that answers a page declares `PageOf<T>` as its output. The API answers it with
+`new Paginated(items, page, total)`, and the web reads `{ items, meta }`.
+
+## Errors
+
+An error table names a domain and the causes it may answer, each with its status:
+
+```ts
+export const IssueErrors = defineErrors({ domain: 'Issue', causes: { NotFound: 404, Locked: 409 } });
+```
+
+- `defineErrors` returns the table with a factory per cause, so the API throws `IssueErrors.Locked()`.
+- The error's code is `Issue::Locked`. `IssueErrors.Locked('3')` is `Issue::Locked:3`: the detail goes after
+  a colon, and `baseCodeOf(code)` takes it off.
+- `ErrorCode<typeof IssueErrors>` is the union of its codes, `'Issue::NotFound' | 'Issue::Locked'`.
+
+Readable answers the codes of its own tables, exported from the same file:
+
+| Table | Codes |
+|---|---|
+| `AuthErrors` | `Auth::Unauthorized` 401, `Auth::InvalidToken` 401 |
+| `RequestErrors` | `Request::InvalidId` 400, `InvalidPagination` 400, `FileMissing` 400, `FileTooLarge` 413, `ValidationFailed` 400 |
+| `RequestProtocolErrors` | `Request::NotFound` 404, `Malformed` 400, `BodyTooLarge` 413, `UnsupportedMediaType` 415 |
+| `RateLimitErrors` | `RateLimit::TooManyRequests` 429 |
+| `DatabaseErrors` | `Database::UniqueViolation` 409, `ForeignKeyViolation` 409, `NotNullViolation` 400 |
+| `ServerErrors` | `Server::Internal` 500 |
+| `GatewayErrors` | `Gateway::MalformedFrame`, `UnknownMessageType`, `Timeout`, `Closed`, `QueueFull` and others |
+
+To add causes to one of them, spread it:
+
+```ts
+export const SetupErrors = defineErrors({
+    domain: AuthErrors.domain,
+    causes: { ...AuthErrors.causes, SetupClosed: 409 }
+});
+```
+
+## Gateways
+
+A gateway is a WebSocket channel, typed by the frames the server sends and the messages it takes:
+
+```ts
+export interface TowerFrames{
+    'tower.overview': TowerOverview;
+}
+
+export interface TowerMessages{
+    'tower.watch': { window: '1h' | '24h' };
+}
+
+export const towerGateway = gateway<TowerFrames, TowerMessages>('/tower/live');
+```
+
+The server mounts it with `@Channel(towerGateway.channel)`, and the web listens with
+`useChannel(towerGateway, ...)`. A handler for a frame it does not send, or a message it does not take, does
+not compile.
+
+`SocketClose` names the close codes a gateway uses: `SessionExpired` (4401), `AccessRevoked` (4403) and
+`ShuttingDown` (1001). The same file reads and writes frames with bytes: `binary(data, bytes)`,
+`encodeFrame(header, bytes?)` and `decodeFrame(raw)`. [Gateways](/docs/api/gateways) describes the frames.
