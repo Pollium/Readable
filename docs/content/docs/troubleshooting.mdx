@@ -1,0 +1,82 @@
+---
+title: Troubleshooting
+description: The mistakes that cost an hour the first time, on the API and on the web, and what each one means.
+---
+
+## The API
+
+<Accordions type="multiple">
+<Accordion title="SyntaxError: Invalid or unexpected token on a decorator at boot">
+Vite is not running Readable, so discovery handed a TypeScript file to Node. The API's `vite.config.ts` must
+be `readableConfig()`, and the server must run under `vite-node`, or from a [build](/docs/api/builds).
+</Accordion>
+<Accordion title="A body or a query is never validated">
+The Vite plugin rewrites only `@Body() name: Type` and `@Query() name: Type`, with a named type, in
+`src/modules/*/controllers/*.ts`. A generic or inline type, or a controller elsewhere, gets the raw value.
+</Accordion>
+<Accordion title="A route answers 404 at the path I wrote">
+An endpoint's path is absolute. Only paths a controller writes as strings, `@Route('/latest')`, get the
+`/<module>` prefix.
+</Accordion>
+<Accordion title="[MISSING_EXPORT] or an undefined import in a build">
+An interface imported without `import type`, named by a decorator's metadata. `readableConfig` shims it for
+`vite build` as Vitest does; a Vite config of the app's own must set `build.rollupOptions.shimMissingExports`,
+or the import must say `import type`.
+</Accordion>
+<Accordion title="A gateway is never mounted, or never relays to other instances">
+A gateway method named `register` or `toRoom` replaces the base class's own. Name handlers after their
+message.
+</Accordion>
+<Accordion title="A helper in controllers/ is mounted as a controller">
+Discovery imports every `.ts` and `.js` file in `controllers`, `models`, `events`, `queues`, `gateways` and
+`tools`. Helpers and base classes go in `services/`, or anywhere outside those folders.
+</Accordion>
+<Accordion title="Config::MissingEnv:REDIS_HOST at boot">
+The app has a queue, and queues live in Redis. Set `REDIS_HOST`, or move the work out of the queue.
+</Accordion>
+<Accordion title="A column lost its values after a deploy">
+With synchronize on, a column whose type changes is dropped and added again. Change a column's type with a
+migration and `DATABASE_SYNCHRONIZE=false`, and keep `timestamptz: true` once tables hold it.
+</Accordion>
+<Accordion title="The image builds locally but not in the container">
+The image copies the API's package and its contracts, nothing else. Keep `tsconfig.json` extending
+`@pollium/readable/tsconfig.json`, which comes with `node_modules`, and never a file beside the package.
+</Accordion>
+</Accordions>
+
+## The web
+
+<Accordions type="multiple">
+<Accordion title="A query never loads">
+A path param has the wrong name. A query waits while any `:param` of its path has no value, and a misspelt
+name never gets one.
+</Accordion>
+<Accordion title="useQuery(endpoint, undefined) asks anyway">
+`useQuery(endpoint, undefined)` is `useQuery(endpoint)`. For an endpoint with no params, wait with `enabled`,
+not with a falsy target.
+</Accordion>
+<Accordion title="A form sends what the API refuses">
+A form is validated only when written `useForm(contract.endpoint, { ... })`, with the endpoint named and the
+options inline. Anything else, a form with no endpoint too, gets no validator unless it is given `validate`.
+</Accordion>
+<Accordion title="Cannot find module 'typia' in the web">
+`typia` must be a dependency of the web: the plugin writes `import typia from 'typia'` into the web's own
+files.
+</Accordion>
+<Accordion title="A channel handler is never called">
+The handlers and answers of `useChannel` are read once, when it mounts. A handler added later is never
+called; its body may change on every render.
+</Accordion>
+<Accordion title="A query reads the default team instead of waiting">
+A path default fills `undefined` too. `{ path: { teamId: maybeTeam } }` takes the default team while
+`maybeTeam` is unset; wait with `enabled` when that is not what you mean.
+</Accordion>
+<Accordion title="Nothing retries, polls or times out">
+Nothing does by itself. A query retries and polls only when it says so, and a call times out only with
+`timeoutMs` in `mount` or on the call. An app that wants a retry on every query wraps `useQuery` once.
+</Accordion>
+<Accordion title="On Node 25, a test reads the wrong localStorage">
+Node 25 has a `localStorage` of its own. `readableConfig` starts the test workers with
+`--no-experimental-webstorage`; a web that writes its own Vite config needs the same.
+</Accordion>
+</Accordions>
