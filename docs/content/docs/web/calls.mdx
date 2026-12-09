@@ -1,0 +1,64 @@
+---
+title: Calls
+description: One request outside a query, read as JSON, text, bytes or the response itself, and uploads that report their progress.
+---
+
+```ts
+import { call } from '@pollium/readable-react/http/call';
+
+const issue = await call(issueRoutes.update, { path: { projectId, issueId }, body: { status: 'resolved' } });
+```
+
+`call(endpoint, { path, query, body, headers })` is the request a query or a mutation sends, outside React.
+It carries the session's token, `onRequest` and `credentials`, and refreshes nothing. A refusal throws an
+[`ApiError`](/docs/web/errors).
+
+## Answers
+
+`call(endpoint, { as })` reads the answer as:
+
+| `as` | Answers |
+|---|---|
+| `'json'` | the answer unwrapped from its `{ data }` envelope, the default |
+| `'text'` | a string |
+| `'blob'` | a `Blob` |
+| `'arrayBuffer'` | an `ArrayBuffer` |
+| `'response'` | the `Response` itself, to read its headers |
+
+The answer is typed by it. A refusal throws the same `ApiError` whatever `as` says.
+
+```ts
+const pdf = await call(noteRoutes.export, { path: { id }, as: 'blob' });
+```
+
+## Bodies
+
+- A `Blob`, an `ArrayBuffer`, a typed array or `URLSearchParams` is sent as it is.
+- A string is sent as it is with a `contentType`: `{ body: notebook, contentType: 'application/x-ipynb+json' }`.
+- Any other body is JSON, with `contentType` naming its media type when given.
+- A `FormData` body never takes a `Content-Type`, so fetch writes its boundary.
+
+## Time
+
+`timeoutMs` and `credentials` per call replace the ones in `mount`; `timeoutMs: 0` is no limit, as for a large
+download. The time covers the body too, except with `as: 'response'`, which is timed until its headers. A call
+that runs out of time fails with `Network::Timeout`, a network error. A caller's own `signal` still aborts with
+its own reason.
+
+## Uploads
+
+```ts
+import { upload } from '@pollium/readable-react/http/upload';
+
+await upload(`/notes/${id}/attachments`, form, {
+    method: 'POST',
+    onProgress: ({ loaded, total }) => setProgress(loaded / total)
+});
+```
+
+`upload(url, body, { method, headers, onProgress, signal })` sends a body over XHR and reports `{ loaded,
+total }` as it goes. It puts by default.
+
+- A path, or a url under `apiUrl`, is on the API: it carries the session, `onRequest` and `credentials`, and
+  its answer is unwrapped.
+- Any other url, a presigned one say, gets only the headers given.
