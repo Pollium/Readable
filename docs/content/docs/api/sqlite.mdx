@@ -56,9 +56,3 @@ listen(readable({ database: { connectionWaitMs: 10_000 } }));
 ```
 
 `connectionWaitMs` is 30 seconds by default, and `0` waits without a bound.
-
-## Tests
-
-A test on SQLite sets `DATABASE_URL: 'sqlite::memory:'` and gives the harness no `schema`. The harness then
-deletes every row of every table before each test instead of truncating a schema: see
-[Testing](/docs/api/testing).

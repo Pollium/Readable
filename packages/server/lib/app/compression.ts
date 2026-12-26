@@ -1,49 +1,33 @@
+import compress from '@fastify/compress';
 import { FastifyInstance, FastifyReply } from 'fastify';
-import { promisify } from 'node:util';
-import { brotliCompress, constants, gzip } from 'node:zlib';
 
-type Encoding = 'br' | 'gzip';
-
-const encodingFor = (accepted: string | undefined): Encoding | null => {
-    const offered = (accepted ?? '').split(',').map((part) => part.trim().split(';')[0]);
-    if(offered.includes('br')) return 'br';
-
-    return offered.includes('gzip') ? 'gzip' : null;
-};
-
-// A part of a file (206) is counted in the bytes of the file as stored, so it is never encoded.
-const isCompressible = (reply: FastifyReply): boolean => {
-    const compressibleType = /^(application\/(json|xml|javascript)|text\/|image\/svg\+xml)/;
-    if(reply.hasHeader('content-encoding') || reply.hasHeader('content-range')) return false;
-
-    return compressibleType.test(String(reply.getHeader('content-type') ?? ''));
-};
+const COMPRESSIBLE = /^(application\/(json|xml|javascript)|text\/|image\/svg\+xml)/;
 
 export const varyOn = (reply: FastifyReply, value: string) => {
     const vary = reply.getHeader('vary');
     reply.header('vary', vary === undefined ? value : `${String(vary)}, ${value}`);
 };
 
-export const registerCompression = (app: FastifyInstance) => {
-    const brotli = promisify(brotliCompress);
-    const gzipped = promisify(gzip);
-
+export const registerCompression = async (app: FastifyInstance) => {
+    // The plugin would also encode streams, holding back their chunks and dropping their length, and every
+    // type mime-db calls compressible. x-no-compression is how it is told to leave an answer alone.
     app.addHook('onSend', async (request, reply, payload) => {
-        if(typeof payload !== 'string' && !Buffer.isBuffer(payload)) return payload;
-        if(!isCompressible(reply)) return payload;
+        const buffered = typeof payload === 'string' || Buffer.isBuffer(payload);
+        const type = String(reply.getHeader('content-type') ?? '');
 
-        const body = Buffer.from(payload);
-        const encoding = encodingFor(request.headers['accept-encoding']);
-        if(body.length < 1024 || encoding === null) return payload;
+        if(!buffered || reply.hasHeader('content-encoding') || !COMPRESSIBLE.test(type)){
+            request.raw.headers['x-no-compression'] = 'true';
+        }
 
-        const compressed = encoding === 'br'
-            ? await brotli(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 4, [constants.BROTLI_PARAM_SIZE_HINT]: body.length } })
-            : await gzipped(body);
+        return payload;
+    });
 
-        reply.header('content-encoding', encoding);
-        reply.removeHeader('content-length');
-        varyOn(reply, 'Accept-Encoding');
-
-        return compressed;
+    await app.register(compress, {
+        encodings: ['br', 'gzip'],
+        threshold: 1024,
+        customTypes: COMPRESSIBLE,
+        globalDecompression: false,
+        // It would label a body that merely starts like gzip or deflate as encoded, without encoding it.
+        detectAlreadyCompressed: false
     });
 };

@@ -21,8 +21,6 @@ Postgres or Redis to start, and the web proxies `/api` to it in development.
         <File name="src/modules/notes/controllers/Note.ts" />
         <File name="src/modules/notes/models/Note.ts" />
         <File name="src/modules/notes/services/Note.ts" />
-        <File name="src/modules/notes/tests/Note.test.ts" />
-        <File name="tests/setup.ts" />
       </Folder>
       <Folder name="web" defaultOpen>
         <File name="vite.config.ts" />
@@ -120,7 +118,7 @@ npm i @pollium/readable @pollium/readable-contracts fastify typeorm better-sqlit
 ```
 
 ```npm
-npm i -D vite vite-node vitest typescript @types/node
+npm i -D vite vite-node typescript @types/node
 ```
 
 ```json title="packages/api/package.json"
@@ -129,8 +127,7 @@ npm i -D vite vite-node vitest typescript @types/node
   "type": "module",
   "scripts": {
     "dev": "vite-node --watch src/server.ts",
-    "start": "vite-node src/server.ts",
-    "test": "vitest run"
+    "start": "vite-node src/server.ts"
   },
   "dependencies": {
     "@notes/contracts": "workspace:*",
@@ -146,8 +143,7 @@ npm i -D vite vite-node vitest typescript @types/node
     "@types/node": "^26.1.1",
     "typescript": "~6.0.2",
     "vite": "^8.1.5",
-    "vite-node": "^6.0.0",
-    "vitest": "^4.1.10"
+    "vite-node": "^6.0.0"
   }
 }
 ```
@@ -276,57 +272,6 @@ curl localhost:4100/notes/01a259ba-4fc3-7750-a021-3a2d51257833
 ```
 
 Synchronize is on by default, so the table is created from the model on boot.
-
-</Step>
-<Step>
-
-### Test it
-
-```ts title="packages/api/tests/setup.ts"
-import 'reflect-metadata';
-
-Object.assign(process.env, {
-    PORT: '0',
-    DATABASE_URL: 'sqlite::memory:',
-    JWT_SECRET: 'test-secret',
-    LOG_LEVEL: 'silent'
-});
-```
-
-```ts title="packages/api/src/modules/notes/tests/Note.test.ts"
-import { describe, expect, it } from 'vitest';
-import { readable } from '@pollium/readable/app/readable';
-import { useApp } from '@pollium/readable/testing/harness';
-import { expectError, request } from '@pollium/readable/testing/request';
-import { noteRoutes } from '@notes/contracts/notes';
-
-describe('NoteController', () => {
-    const ctx = useApp({ createApp: () => readable() });
-
-    it('creates a note', async () => {
-        const res = await request(ctx.app, noteRoutes.create, { body: { title: 'First', body: '' } });
-
-        expect(res.status).toBe(201);
-        expect(res.json().data.title).toBe('First');
-    });
-
-    it('refuses a note without a title', async () => {
-        expectError(await request(ctx.app, noteRoutes.create, { body: { title: '', body: '' } }), 400, 'Request::ValidationFailed');
-    });
-
-    it('answers a note that is not there with its code', async () => {
-        const res = await request(ctx.app, noteRoutes.get, { params: { id: '01a259ba-4fc3-7750-a021-3a2d51257833' } });
-
-        expectError(res, 404, 'Note::NotFound');
-    });
-});
-```
-
-```bash
-pnpm test
-```
-
-The harness builds the app once per file and empties every table before each test.
 
 </Step>
 <Step>

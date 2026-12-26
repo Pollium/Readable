@@ -4,7 +4,7 @@ description: Where every file of a Readable API goes, what is found on boot and 
 ---
 
 Readable decides everything an API needs that is not business logic: where a file goes, how a route is
-mounted, how a body is validated, how an error is answered, how the app boots and how it is tested. Follow
+mounted, how a body is validated, how an error is answered and how the app boots. Follow
 the layout and a module never touches anything outside its folder.
 
 ## Install
@@ -20,7 +20,7 @@ npm i pg
 ```
 
 ```npm
-npm i -D vite vite-node vitest typescript @types/node
+npm i -D vite vite-node typescript @types/node
 ```
 
 ## Where everything goes
@@ -42,11 +42,9 @@ npm i -D vite vite-node vitest typescript @types/node
           <Folder name="gateways"><File name="NoteGateway.ts" /></Folder>
           <Folder name="tools"><File name="NoteTools.ts" /></Folder>
           <Folder name="contracts"><File name="types.ts" /></Folder>
-          <Folder name="tests"><File name="Note.test.ts" /></Folder>
         </Folder>
       </Folder>
     </Folder>
-    <Folder name="tests"><File name="setup.ts" /></Folder>
   </Folder>
 </Files>
 
@@ -60,7 +58,6 @@ npm i -D vite vite-node vitest typescript @types/node
 | `tools/` | one tool group per file | found and handed to `afterMount` |
 | `services/` | the business logic | never discovered |
 | `contracts/` | types the module keeps to itself | never discovered |
-| `tests/` | `*.test.ts` | run by Vitest |
 
 Discovery imports every `.ts` and `.js` file in the six discovered folders and takes its default export; a
 `.d.ts`, a `.map` or a `.test.*` file is skipped. There is no file to register a module in. Never put a
@@ -74,8 +71,7 @@ helper or a base class in those folders: it is imported and mounted too.
   "type": "module",
   "scripts": {
     "dev": "vite-node --watch src/server.ts",
-    "start": "vite-node src/server.ts",
-    "test": "vitest run"
+    "start": "vite-node src/server.ts"
   }
 }
 ```
@@ -93,16 +89,15 @@ import { readableConfig } from '@pollium/readable/app/vite';
 export default readableConfig();
 ```
 
-The API runs through Vite, under `vite-node` and Vitest, so discovery can load TypeScript and the body of
+The API runs through Vite, under `vite-node`, so discovery can load TypeScript and the body of
 each route is validated. `readableConfig(overrides)` is the whole Vite config:
 
 - the plugins that write a typia validator for every `@Body()` and `@Query()` of a controller;
 - the `@` alias for `src` and `@tests` for `tests`;
-- tests under `src/**/*.test.ts`, with `tests/setup.ts` when it exists;
 - Readable itself run through Vite, so it can import the app's TypeScript;
 - `vite build`, described in [Builds](/docs/api/builds).
 
-Pass only what the app adds: `readableConfig({ test: { restoreMocks: true } })`.
+Pass only what the app adds.
 
 ## The server
 

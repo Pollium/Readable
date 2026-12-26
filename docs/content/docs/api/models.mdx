@@ -87,7 +87,7 @@ every boot.
   `readable({ timestamptz: true })`, and never drops it.
 - `readable({ migrations: { migrations, tableName } })` hands TypeORM the app's migrations, for an app that
   turns synchronize off. Readable registers them, and the app runs them.
-- `DATABASE_SCHEMA` puts the tables in a Postgres schema other than `public`, as each test pool does.
+- `DATABASE_SCHEMA` puts the tables in a Postgres schema other than `public`.
 
 On SQLite, a few of these work otherwise: see [SQLite](/docs/api/sqlite).
 

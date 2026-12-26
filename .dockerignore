@@ -2,7 +2,6 @@
 **/.next
 **/.source
 **/dist
-**/coverage
 **/*.tsbuildinfo
 .git
 .claude

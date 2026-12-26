@@ -56,5 +56,5 @@ await renders.add({ videoId });
 ## Redis
 
 Queues live in Redis. An app that has a queue and no `REDIS_HOST` stops at boot with
-`Config::MissingEnv:REDIS_HOST`. `build({ queues: false })`, as the test harness builds, starts no worker
-and asks for no Redis, and the harness stubs `add`, so a test never enqueues a job.
+`Config::MissingEnv:REDIS_HOST`. `build({ queues: false })` starts no worker
+and asks for no Redis.

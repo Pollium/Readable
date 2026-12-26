@@ -44,21 +44,3 @@ const pdf = await call(noteRoutes.export, { path: { id }, as: 'blob' });
 download. The time covers the body too, except with `as: 'response'`, which is timed until its headers. A call
 that runs out of time fails with `Network::Timeout`, a network error. A caller's own `signal` still aborts with
 its own reason.
-
-## Uploads
-
-```ts
-import { upload } from '@pollium/readable-react/http/upload';
-
-await upload(`/notes/${id}/attachments`, form, {
-    method: 'POST',
-    onProgress: ({ loaded, total }) => setProgress(loaded / total)
-});
-```
-
-`upload(url, body, { method, headers, onProgress, signal })` sends a body over XHR and reports `{ loaded,
-total }` as it goes. It puts by default.
-
-- A path, or a url under `apiUrl`, is on the API: it carries the session, `onRequest` and `credentials`, and
-  its answer is unwrapped.
-- Any other url, a presigned one say, gets only the headers given.

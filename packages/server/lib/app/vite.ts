@@ -3,12 +3,17 @@ import { autoValidateBody } from '../http/auto-validate-body';
 import { autoValidateQuery } from '../http/auto-validate-query';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { ViteUserConfig, mergeConfig } from 'vitest/config';
+import { mergeConfig, UserConfig } from 'vite';
 
-export const readableConfig = (overrides: ViteUserConfig = {}, root = process.cwd()): ViteUserConfig => {
+// Vitest reads `test`; Readable fills it without importing Vitest, so an API with no tests needs none.
+export type ReadableUserConfig = UserConfig & {
+    test?: Record<string, unknown>;
+};
+
+export const readableConfig = (overrides: ReadableUserConfig = {}, root = process.cwd()): ReadableUserConfig => {
     const setup = join(root, 'tests/setup.ts');
 
-    return mergeConfig<ViteUserConfig, ViteUserConfig>({
+    return mergeConfig<ReadableUserConfig, ReadableUserConfig>({
         plugins: [
             autoValidateBody(),
             autoValidateQuery(),
@@ -40,5 +45,5 @@ export const readableConfig = (overrides: ViteUserConfig = {}, root = process.cw
             hookTimeout: 60_000,
             server: { deps: { inline: ['@pollium/readable'] } }
         }
-    }, overrides);
+    }, overrides) as ReadableUserConfig;
 };

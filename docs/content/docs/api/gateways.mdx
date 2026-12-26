@@ -126,7 +126,7 @@ whose session ends, by the `sessionExpiresAt` its guard set, is closed with `440
   seconds to go. `Application.stop()` does both; an app that drives Fastify itself calls
   `closeGateways(app)` before `app.close()`.
 - A socket that connects with `?ready=1` is sent `{ ready: true }` once every connect handler has finished,
-  and a refused one is sent nothing. The web's channel and `GatewayClient` ask, so they need a server of
+  and a refused one is sent nothing. The web's channel asks, so it needs a server of
   the same release.
 
 ## One channel, several gateways

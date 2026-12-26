@@ -21,7 +21,7 @@ An endpoint's path is absolute. Only paths a controller writes as strings, `@Rou
 </Accordion>
 <Accordion title="[MISSING_EXPORT] or an undefined import in a build">
 An interface imported without `import type`, named by a decorator's metadata. `readableConfig` shims it for
-`vite build` as Vitest does; a Vite config of the app's own must set `build.rollupOptions.shimMissingExports`,
+`vite build`; a Vite config of the app's own must set `build.rollupOptions.shimMissingExports`,
 or the import must say `import type`.
 </Accordion>
 <Accordion title="A gateway is never mounted, or never relays to other instances">
@@ -75,9 +75,5 @@ A path default fills `undefined` too. `{ path: { teamId: maybeTeam } }` takes th
 <Accordion title="Nothing retries, polls or times out">
 Nothing does by itself. A query retries and polls only when it says so, and a call times out only with
 `timeoutMs` in `mount` or on the call. An app that wants a retry on every query wraps `useQuery` once.
-</Accordion>
-<Accordion title="On Node 25, a test reads the wrong localStorage">
-Node 25 has a `localStorage` of its own. `readableConfig` starts the test workers with
-`--no-experimental-webstorage`; a web that writes its own Vite config needs the same.
 </Accordion>
 </Accordions>

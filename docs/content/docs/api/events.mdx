@@ -45,7 +45,7 @@ export default class NoteEvents{
 - `emit` returns at once. Each handler runs on its own, and one that throws is logged as
   `EventBus::HandlerFailed:<event>` without reaching the others or the emitter.
 - `eventBus.on(event, handler)` subscribes outside a group, and `await eventBus.settled()` waits for every
-  handler still running, as a test does.
+  handler still running.
 
 ## Every instance hears it
 
@@ -90,5 +90,3 @@ instance hears an event once.
 - `readable({ transport })`, or `useTransport(transport)` from `@pollium/readable/events/transports`,
   replaces it. A transport is `{ publish(channel, message), subscribe(channel, onMessage), close() }` over
   strings, and delivers to every subscriber, the publisher's own process included.
-- Under Vitest, the event bus stays in the process unless the test chose a transport, so parallel test
-  files never hear each other's events. `broadcast` always uses the transport.

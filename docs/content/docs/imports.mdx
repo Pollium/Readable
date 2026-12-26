@@ -37,7 +37,6 @@ import { discoverIn, discoverModules } from '@pollium/readable/app/discovery';
 ```ts
 import BaseController, { Controller, Route, Status } from '@pollium/readable/http/Controller';
 import { Paginated, RawResponse, RedirectResponse } from '@pollium/readable/http/responses';
-import { download } from '@pollium/readable/http/download';
 ```
 
 ### Parameters
@@ -135,7 +134,6 @@ import BaseGateway, {
     Socket,
     closeGateways
 } from '@pollium/readable/gateway/Gateway';
-import { GatewayClient } from '@pollium/readable/gateway/client';
 ```
 
 ### Tools
@@ -147,14 +145,6 @@ import { DefineToolGroup, Tool, ToolAccess, getToolGroup, getTools } from '@poll
 import type { ToolContext } from '@pollium/readable/tools/ToolGroup';
 import { createOrgContext } from '@pollium/readable/http/org-context';
 import { abortScope } from '@pollium/readable/app/abort';
-```
-
-### Testing
-
-```ts
-import { useApp } from '@pollium/readable/testing/harness';
-import { authHeader, expectError, request, route } from '@pollium/readable/testing/request';
-import { memoryRateLimitStore, rateLimitStore } from '@pollium/readable/testing/rate-limit';
 ```
 
 ## The web
@@ -176,11 +166,9 @@ import { prefetchPage } from '@pollium/readable-react/pages/prefetch';
 ```ts
 import { fetchQuery, prefetch, useQuery } from '@pollium/readable-react/query/useQuery';
 import { useQueries } from '@pollium/readable-react/query/useQueries';
-import { usePages } from '@pollium/readable-react/query/usePages';
 import { invalidate, markStale, useMutation } from '@pollium/readable-react/query/useMutation';
 import { clearData, getData, removeData, setData, updateData } from '@pollium/readable-react/query/data';
 import { call } from '@pollium/readable-react/http/call';
-import { upload } from '@pollium/readable-react/http/upload';
 ```
 
 ### Screens
