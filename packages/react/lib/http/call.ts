@@ -125,7 +125,7 @@ const encodingOf = (body: unknown, contentType: string | undefined): Encoding =>
 const isContentType = (name: string): boolean => name.toLowerCase() === 'content-type';
 
 // FormData never takes a Content-Type: fetch writes it with the boundary of the parts.
-export const headersOf = (
+const headersOf = (
     encoding: Encoding,
     contentType: string | undefined,
     token: string | null,
