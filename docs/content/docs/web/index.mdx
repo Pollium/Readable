@@ -109,10 +109,9 @@ whole Vite config, on Vite 7.3 or 8:
 
 - the plugin that hands every form the validator of its endpoint's input, and typia;
 - the `@` alias for `src`, and `react` deduped;
-- `/api` proxied to `api`, `http://localhost:3000` by default, websockets included;
-- tests under `src/**/*.test.{ts,tsx}` in happy-dom, with `tests/setup.ts` when it exists.
+- `/api` proxied to `api`, `http://localhost:3000` by default, websockets included.
 
-It does not import Vitest, so a web without tests does not install it. The web adds its own plugins.
+The web adds its own plugins.
 
 - The proxy takes `/api` off, for an API whose routes have no prefix. `apiPrefix: '/api'` is for an API
   whose routes carry it: the proxy sends `/api/...` as it is, and the web's `apiUrl` is its origin.
@@ -122,4 +121,4 @@ It does not import Vitest, so a web without tests does not install it. The web a
 
 `configure(options)` from `@pollium/readable-react/app/config` takes the options of `mount` that are not
 about drawing (`name`, `apiUrl`, `copy`, `sessionKey`, `legacyKeys`, `timeoutMs`, `credentials`, `onRequest`,
-`pathDefaults`), for a test or a web that renders by itself. `mount` calls it first.
+`pathDefaults`), for a web that renders by itself. `mount` calls it first.

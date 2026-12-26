@@ -59,7 +59,6 @@ The handler's return value is the answer:
 | `new Paginated(items, page, total)` | `200 { data, meta }`, `meta` being `{ total, limit, offset }` |
 | `new RawResponse(body, contentType, status?, headers?)` | the body as it is |
 | `new RedirectResponse(url, status?)` | a redirect to `url`, `302` unless `status` says otherwise |
-| `download(body, options)` | a file, below |
 
 `@Status(code)` replaces the success status, as `@Status(201)` on a create. An error thrown from a
 handler, or from anything it calls, is answered as [Errors](/docs/api/errors) describes.
@@ -68,29 +67,10 @@ handler, or from anything it calls, is answered as [Errors](/docs/api/errors) de
   win over keys of the same name. `PageOf<T, Extra>` types it on the web.
 - A `RawResponse` body is a string, a `Buffer`, a `Uint8Array` or a `Readable`, piped as it comes. A
   `Vary` in its headers adds to the one CORS and compression set.
+- A file is a `RawResponse` with its name in a `Content-Disposition` header. Give a file a user uploaded
+  `X-Content-Type-Options: nosniff` too.
 - A stream that fails before its first byte is answered as an error, `{ error }` in JSON with the error's
   status and none of the stream's own headers. After its first byte, the connection is cut.
-
-### Files
-
-```ts
-import { download } from '@pollium/readable/http/download';
-
-@Route(noteRoutes.export)
-async export(@CurrentUser() userId: string, @IdParam('id') id: string){
-    const pdf = await this.#notes.pdf(userId, id);
-    return download(pdf, { filename: 'Notes — December.pdf', contentType: 'application/pdf' });
-}
-```
-
-`download(body, { filename, contentType, disposition, length, cache, headers })` is the `RawResponse` of
-a file:
-
-- `Content-Disposition` is `attachment`, or `inline` with `disposition: 'inline'`, with an ASCII
-  `filename=` and an RFC 5987 `filename*=` when the name needs one;
-- `X-Content-Type-Options: nosniff`;
-- `Content-Length` when it is given or the body is in memory;
-- `Cache-Control` from `cache`.
 
 ### Compression
 

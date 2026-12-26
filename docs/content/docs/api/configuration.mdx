@@ -73,7 +73,6 @@ bounds how long a statement waits for SQLite's connection: see [SQLite](/docs/ap
 | Option | Does |
 |---|---|
 | `authenticate(token, req)` | signs a caller in: returns the `Principal`, or `null` for `401 Auth::InvalidToken`. Readable's JWT by default: see [Guards](/docs/api/guards) |
-| `signTestToken(as)` | the token `request(app, endpoint, { as })` sends in a test, a string or a promise. Readable's JWT by default |
 | `ids` | anything with `test(value)`, a RegExp too, deciding what an id param accepts; a UUID by default |
 | `mapError(error)` | turns an error that is not a `RuntimeError` into one, or `undefined` to leave it: see [Errors](/docs/api/errors) |
 | `fastify` | Fastify's own options but the logger: `keepAliveTimeout`, `requestTimeout`, `bodyLimit`, `trustProxy`, `serverFactory`, `http` |

@@ -76,7 +76,7 @@ by default; an app that wants a retry on every query wraps `useQuery` once.
 ## Typed queries
 
 An endpoint that declares its query, `get<Issue[], IssueFilter>(path)`, types `query` everywhere: in
-`useQuery`, `useQueries`, `fetchQuery`, `prefetch`, `usePages`, `call` and a mutation's `run`. Its keys and
+`useQuery`, `useQueries`, `fetchQuery`, `prefetch`, `call` and a mutation's `run`. Its keys and
 values are checked, and it must be given when `IssueFilter` has a required key. An endpoint that declares
 none takes any object.
 

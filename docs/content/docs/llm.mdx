@@ -6,12 +6,11 @@ icon: Sparkles
 
 Readable decides everything an app needs that is not business logic, and every app lays out the same way.
 So an agent that has read the guides once knows where everything goes in any Readable app, and what it
-writes wrong does not compile or fails a test:
+writes wrong does not compile or is refused:
 
 - a call with the wrong path, input or output does not compile, since both sides read one contract;
 - an error code the web has no copy for does not compile;
-- a body or a form that breaks its type is refused, with no validator anyone wrote by hand;
-- a test calls a route as the web would, against a real database.
+- a body or a form that breaks its type is refused, with no validator anyone wrote by hand.
 
 ## Point it at the guides
 
@@ -19,8 +18,8 @@ Each package ships a guide for agents, versioned with the code it describes:
 
 | Guide | Covers |
 |---|---|
-| `node_modules/@pollium/readable/AGENTS.md` | the API: layout, routes, guards, errors, models, events, queues, gateways, tests |
-| `node_modules/@pollium/readable-react/AGENTS.md` | the web: pages, queries, mutations, forms, live data, session, tests |
+| `node_modules/@pollium/readable/AGENTS.md` | the API: layout, routes, guards, errors, models, events, queues, gateways |
+| `node_modules/@pollium/readable-react/AGENTS.md` | the web: pages, queries, mutations, forms, live data, session |
 
 Your repository's own guide links to them and describes only your business:
 
@@ -74,8 +73,8 @@ Create a pnpm workspace for an app called [notes] on Readable, with
 packages/contracts, packages/api and packages/web, following
 https://readable.pollium.io/docs/quickstart.mdx. Use SQLite for now
 (DATABASE_URL=sqlite:./[notes].sqlite) and no Redis. Add an AGENTS.md that
-points at the guides in node_modules, and run the API's tests and the web's
-build before you finish.
+points at the guides in node_modules. Before you finish, build both packages,
+start the API and call each route.
 ```
 
 ### Add a module
@@ -83,9 +82,7 @@ build before you finish.
 ```text
 Add a [comments] module, following node_modules/@pollium/readable/AGENTS.md:
 - its routes and an error table in packages/contracts/src/[comments].ts;
-- a model, a service and a controller in packages/api/src/modules/[comments];
-- tests in packages/api/src/modules/[comments]/tests that call each route by its
-  contract, as its owner and as a stranger.
+- a model, a service and a controller in packages/api/src/modules/[comments].
 A comment belongs to a note and to its author; only the author may delete it.
 Keep the controller to which route calls which service method.
 ```
@@ -117,7 +114,7 @@ Move [routes/notes.ts] from Express to Readable, following
 node_modules/@pollium/readable/AGENTS.md: the path and the types go to the
 contracts, the logic to a service, validation to the input type, and each error
 to an error table. Keep every path, status and error the web relies on, and
-prove it with tests through the routes.
+check them by calling the running API.
 ```
 
 ### Review a change

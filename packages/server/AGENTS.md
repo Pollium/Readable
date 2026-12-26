@@ -4,7 +4,7 @@ This file ships inside `@pollium/readable`, at `node_modules/@pollium/readable/A
 with the code it describes. An app's own guide links here and describes only its business.
 
 Readable decides everything an API needs that is not business logic: where a file goes, how a route is
-mounted, how a body is validated, how an error is answered, how the app boots and how it is tested. Follow
+mounted, how a body is validated, how an error is answered and how the app boots. Follow
 the layout below and a module never touches anything outside its folder.
 
 ## An app
@@ -23,7 +23,6 @@ src/modules/<module>/
     tools/          one tool group per file, default export       found and handed to afterMount
     services/       the business logic                            never discovered
     contracts/      types the module keeps to itself
-    tests/          *.test.ts
 ```
 
 Discovery imports every `.ts` and `.js` file in those six folders and takes its default export; a `.d.ts`,
@@ -99,9 +98,8 @@ a new UUID otherwise. While the request runs, `traceId()` from `app/trace` retur
 carries it as `traceId`.
 
 `readableConfig(overrides)` is the whole Vite config: body validation, typia, the `@` and `@tests`
-aliases, tests under `src/**/*.test.ts` with `tests/setup.ts` when it exists, readable itself run
-through Vite so discovery can load TypeScript, and `vite build` (see Builds). Pass only what the app adds,
-as `readableConfig({ test: { restoreMocks: true } })`.
+aliases, readable itself run through Vite so discovery can load TypeScript, and `vite build` (see Builds).
+Pass only what the app adds.
 
 ### Builds
 
@@ -164,10 +162,8 @@ export default class NoteController extends AuthenticatedController{
   that fails before its first byte is answered as an error, `{ error }` in JSON with the error's status
   and none of the stream's own headers (its `contentType` and `headers`, a `Vary` aside); after its first
   byte, the connection is cut.
-- `download(body, { filename, contentType, disposition, length, cache, headers })` from `http/download` is
-  the `RawResponse` of a file: `Content-Disposition` (`attachment` unless `disposition: 'inline'`) with an
-  ASCII `filename=` and an RFC 5987 `filename*=` when the name needs one, `X-Content-Type-Options:
-  nosniff`, `Content-Length` when given or the body is in memory, `Cache-Control` from `cache`.
+- A file is a `RawResponse` with its name in a `Content-Disposition` header; give a file a user uploaded
+  `X-Content-Type-Options: nosniff` too.
 - Compression (brotli or gzip, over 1 KB) applies to JSON, text, XML, JavaScript and SVG in memory; never to
   a stream, a body that already has a `Content-Encoding`, or a `206` with `Content-Range`.
 - Handlers take their inputs from parameter decorators and never read `req`:
@@ -375,8 +371,7 @@ Every instance of the app hears every event, and every `broadcast.subscribe(chan
 subscriber, the publisher's own process included. On Postgres a message too big for a notification (over
 `inlineBytes`, 7000) goes to the `readable_transport_spool` table in the app's schema and only its id is
 sent; every instance reads the row, and rows older than `retainMs` (five minutes) are swept every minute.
-A dropped LISTEN connection is opened again. Under Vitest the event bus stays in the process unless the
-test chose a transport; broadcast always uses it.
+A dropped LISTEN connection is opened again.
 
 ```ts
 export default class DigestQueue extends BaseQueue<{ userId: string }>{
@@ -390,7 +385,7 @@ export default class DigestQueue extends BaseQueue<{ userId: string }>{
 `new DigestQueue().add(data)` enqueues a job. `concurrency`, `limiter`, `lockDuration` and `jobOptions`
 are protected fields to override. `new QueueProducer(name)` adds jobs to a queue another process works.
 Queues live in Redis: an app that has a queue and no `REDIS_HOST` stops at boot with
-`Config::MissingEnv:REDIS_HOST` (`build({ queues: false })`, as the test harness builds, does not).
+`Config::MissingEnv:REDIS_HOST` (`build({ queues: false })` does not).
 
 ## Gateways
 
@@ -464,78 +459,17 @@ the upgrade. Two of them taking one message type, or giving one option two value
 
 The websocket is registered on its own when the app has a gateway.
 
-`GatewayClient` from `@pollium/readable/gateway/client` is the client for Node 22 and later (a daemon, a
-worker, another service), on Node's own WebSocket:
-
-```ts
-const client = new GatewayClient('wss://api.example.com/clusters/live', { token, headers: { 'x-cluster': id } });
-client.join('cluster.register', { clusterId });
-client.answer('cluster.command', async (command) => run(command));
-const status = await client.request('cluster.status', { clusterId }, { timeoutMs: 5_000 });
-```
-
-- `token` goes first among `protocols`, where `SocketAuthenticatedRoute` reads it; `headers` go with the
-  upgrade.
-- It reconnects with the browser's backoff, sends its joins on every open before anything else, and
-  queues what it sends while it connects, 256 frames by default (`queueLimit`); `send` answers `false` and
-  `request` rejects `Gateway::QueueFull` past that.
-- `send(type, fields, { bytes, queue })`, `request(type, fields, { bytes, timeoutMs })`,
-  `on(type, (data, bytes) => ...)`, `answer(type, handler)`, `onStatus`, `onError`, `reconnect()`, `close()`.
-- A close with `4401`, or `4403` with an error code, stays closed and hands the code to `onError`;
-  anything else reconnects.
-- It is `open` once the gateway says it accepted the socket, after the connect handlers ran: it connects
-  with `?ready=1` and waits for the gateway's `{ ready: true }` frame. A refused socket never reads
-  `open`, and its joins and queue wait for the next one.
-
 A socket that connects with `?ready=1` (`askReady(url)` from `@pollium/readable-contracts/gateway`) is
 sent `{ ready: true }` once every connect handler has finished, and a refused one is sent nothing; the
 open event cannot tell them apart. `isReadyFrame(frame)` reads it. A socket that does not ask is sent
-nothing extra. The browser's channel and `GatewayClient` ask, so they need a server of the same release.
-
-## Testing
-
-`tests/setup.ts` sets the environment, with a schema per Vitest pool (`DATABASE_SCHEMA:
-test_${process.env.VITEST_POOL_ID}`), and creates that schema. Then:
-
-```ts
-import { readable } from '@pollium/readable/app/readable';
-import { useApp as useSharedApp } from '@pollium/readable/testing/harness';
-import { expectError, request } from '@pollium/readable/testing/request';
-
-const useApp = () => useSharedApp({ createApp: () => readable(), schema: process.env.DATABASE_SCHEMA });
-
-describe('NoteController', () => {
-    const ctx = useApp();
-
-    it('creates a note for its owner', async () => {
-        const res = await request(ctx.app, noteRoutes.create, { as: userId, body: { title: 'a', body: '' } });
-
-        expect(res.status).toBe(201);
-    });
-
-    it('refuses a stranger', async () => {
-        expectError(await request(ctx.app, noteRoutes.list), 401, 'Auth::Unauthorized');
-    });
-});
-```
-
-- `useApp` builds the app once per file, truncates the schema before each test and stubs `BaseQueue.add`.
-  On SQLite (`DATABASE_URL: 'sqlite::memory:'`, no `schema`) it deletes every row of every table instead.
-- `request(app, endpoint, { as, body, params, query, headers })` signs the request in as `as`, with the
-  app's `signTestToken` when it has one. `authHeader(userId)` is the header of a Readable JWT.
-- Limits are counted in Redis when the app has it: spy on `rateLimitStore.incr` from
-  `@pollium/readable/testing/rate-limit` to let every request in, or to answer one past the limit. Without
-  Redis they are counted in memory, and `memoryRateLimitStore.incr` is the one to spy on.
-- Session cutoffs live in Redis when the app has it and in memory (`MemorySessionCutoffStore`) otherwise.
-  Spy on `sessionCutoffs.cutoffOf` and `sessionCutoffs.cut` from `@pollium/readable/auth/sessions` to keep
-  a Redis app's in memory. Install spies before each test when a suite calls `vi.restoreAllMocks()`.
+nothing extra. The browser's channel asks, so it needs a server of the same release.
 
 ## Things that will otherwise burn an hour
 
 - **`SyntaxError: Invalid or unexpected token` on a decorator at boot** means Vite is not running readable,
   so discovery handed a TypeScript file to Node. The app's `vite.config.ts` must be `readableConfig()`.
 - **`[MISSING_EXPORT]` or an undefined import in a build** is an interface imported without `import type`.
-  readableConfig shims it for `vite build` as Vitest does; a config of the app's own must set
+  readableConfig shims it for `vite build`; a config of the app's own must set
   `build.rollupOptions.shimMissingExports`, or the import must say `import type`.
 - **An endpoint's path is absolute.** Only paths a controller writes as strings get the `/<module>` prefix.
 - **A gateway method named `register` or `toRoom` replaces the base class's own**, and the channel is

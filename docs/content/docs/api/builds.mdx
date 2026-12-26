@@ -3,7 +3,7 @@ title: Builds
 description: Bundling an API into one file Node runs, without Vite in production.
 ---
 
-In development and in tests, an API runs through Vite. For production, `vite build` makes `dist/server.js`
+In development, an API runs through Vite. For production, `vite build` makes `dist/server.js`
 from `src/server.ts`, for Node 22: the app's dependencies stay imports Node resolves from `node_modules`, and
 Readable goes into the bundle.
 
@@ -15,7 +15,7 @@ import 'reflect-metadata';
 import { readable } from '@pollium/readable/app/readable';
 import { listen } from '@pollium/readable/app/Application';
 
-listen(readable({ modules: import.meta.glob(['./modules/*/*/*.ts', '!./modules/*/tests/*']) }));
+listen(readable({ modules: import.meta.glob('./modules/*/*/*.ts') }));
 ```
 
 ```json title="package.json"
@@ -27,8 +27,7 @@ listen(readable({ modules: import.meta.glob(['./modules/*/*/*.ts', '!./modules/*
 }
 ```
 
-- The glob may be lazy or eager, never with `import:`. Discovery skips a test it is given, but leaving
-  `tests/` out of the glob keeps the tests and what they import out of the bundle.
+- The glob may be lazy or eager, never with `import:`. Discovery skips a `.test.*` file it is given.
 - `folders` still says which folders count. Keys are matched on their end, so `./modules/...`,
   `../modules/...` and `/src/modules/...` all work.
 - The same files load in the same order as from disk.
@@ -45,7 +44,7 @@ builds its own `Application`.
 ```
 
 Decorator metadata names the type of each parameter, and a transform that sees one file at a time keeps the
-import of an interface for it. Vitest reads that import as `undefined`, and `readableConfig` has the bundler
+import of an interface for it. `vite-node` reads that import as `undefined`, and `readableConfig` has the bundler
 do the same, so the warning is harmless. A Vite config of the app's own must set
 `build.rollupOptions.shimMissingExports`, or the import must say `import type`.
 

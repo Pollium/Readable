@@ -64,9 +64,7 @@ mount({
 
 `readableConfig(overrides, { api, apiPrefix, proxy, root })` from `@pollium/readable-react/app/vite` is
 the whole Vite config, on Vite 7.3 or 8: form validation, typia, the `@` alias, `react` deduped, `/api`
-proxied to `api` with its websockets, and tests under `src/**/*.test.{ts,tsx}` in happy-dom with
-`tests/setup.ts` when it exists. It does not import Vitest, so a web without tests does not install it.
-The web adds its own plugins, as `readableConfig({ plugins: [react(), tailwindcss()] })`.
+proxied to `api` with its websockets. The web adds its own plugins, as `readableConfig({ plugins: [react(), tailwindcss()] })`.
 
 - The proxy takes `/api` off, for an api whose routes have no prefix. `apiPrefix: '/api'` is for an api
   whose routes carry it: the proxy sends `/api/...` as it is, and the web's `apiUrl` is its origin.
@@ -154,12 +152,13 @@ const detail = useQuery(issueRoutes.get, { path: { projectId, issueId } });
 - A query answers `{ data, loading, error, reload, set }`. `data` is `null` until something lands.
 - The query is the same object from one render to the next until something in it changes, and `reload` and
   `set` stay the same functions, so they can go in an effect's dependencies or to a memoized child.
-  `useQueries` keeps its array, and each query in it, the same way; `usePages` keeps its pages and `items`.
+  `useQueries` keeps its array, and each query in it, the same way.
 - It waits while a path param is `undefined`, while the target is falsy (`issueId && { ... }`), while
   `enabled` is `false` and while a query in `dependsOn` has no data yet. `dependsOn` takes any
   `{ data, loading, error, reload }`, a query from an app's own hook too. A query in `dependsOn` that
   failed fails this one too.
-- `select: (data) => ...` reads part of the answer. A paginated answer is `{ items, meta }`.
+- `select: (data) => ...` reads part of the answer. A paginated answer is `{ items, meta }`, a page of it
+  asked with `query: { limit, offset }`.
 - A read the api takes as a `POST` with a body is `useQuery(paletteRoutes.list, { body })`; its answer is
   remembered per body.
 - Every component reading the same path and query shares one request and one answer. An answer is
@@ -196,42 +195,10 @@ const detail = useQuery(issueRoutes.get, { path: { projectId, issueId } });
   the default changes only if it reads what the default comes from.
 - `call(endpoint, { path, query, body })` from `http/call` is the same request outside React.
 - An endpoint that declares its query, `get<Issue[], IssueFilter>(path)`, types `query` in `call`,
-  `useQuery`, `useQueries`, `fetchQuery`, `prefetch`, `usePages` and a mutation's `run`: its keys and
+  `useQuery`, `useQueries`, `fetchQuery`, `prefetch` and a mutation's `run`: its keys and
   values are checked, and it must be given when `IssueFilter` has a required key (so must the target, as
   in `useQuery(endpoint, { query })`; a falsy target still waits). An endpoint that declares none takes
   any object, as before. `QueryOf<E>` from `@pollium/readable-contracts/routing` names it.
-
-## Lists in pages
-
-```ts
-import { usePages } from '@pollium/readable-react/query/usePages';
-
-const issues = usePages(issueRoutes.list, { path: { projectId }, query: { status } }, { limit: 20 });
-
-<IssueList issues={issues.items} />
-{issues.hasMore && <LoadMore onPress={issues.loadMore} busy={issues.loadingMore} />}
-```
-
-- `usePages` reads an endpoint that answers `{ items, meta }`, asking `limit` (50 by default) at a time
-  with `limit` and `offset`. It answers `items` of every loaded page, `data` (the same, `null` until the
-  first page lands, so `QueryState` takes it), `total`, `meta`, `hasMore`, `loadMore`, `loading` (the
-  first page), `loadingMore`, `fetching`, `error`, `reload` (every loaded page) and `set`.
-- `meta` is the meta of the last page loaded, the one `total` and `hasMore` come from, so it is the
-  api's latest word; `null` until the first page lands. An endpoint answering `PageOf<Issue, { columns:
-  Column[] }>` types it `PageMeta<{ columns: Column[] }>`, so `issues.meta?.columns` is typed.
-- A typed query leaves out `limit` and `offset`, which `usePages` sets.
-- The next page starts where the api said the first one ends, its `meta.limit`, so a limit the api
-  lowered skips nothing.
-- Each page is an ordinary answer, at its own `limit` and `offset`: a mutation on its branch refreshes
-  every loaded page, and the cached-data functions below reach every page.
-- Components reading the same list share its pages while one of them is on screen. A list opened again
-  starts from its first page, read from memory, and `loadMore` reads the next ones from memory while
-  they are fresh.
-- A page that fails keeps the pages before it and sets `error`; `loadMore` asks for it again.
-- `set((items) => [created, ...items])` changes the loaded items: they are cut into the loaded pages
-  again and `total` moves by the difference, so each page holds what the api would answer at its
-  offset. What no longer fits is on the next page the api has.
-- It waits and is kept apart as `useQuery` is, and takes its options but `select` and `pollMs`.
 
 ## Cached data
 
@@ -248,7 +215,7 @@ removeData(issueRoutes.list);
   a query reading it shows it at once, one that mounts later reads it without asking, and an answer
   still on its way is dropped.
 - `updateData(endpoint, (data, target) => next)` changes every remembered answer of the endpoint, any
-  path and query, the pages of a list included. Answering `undefined` or the same data leaves one as
+  path and query, every page of a list included. Answering `undefined` or the same data leaves one as
   it is.
 - `setData` and `updateData` answer a rollback that puts back what was there, unless a newer answer
   has landed since.
@@ -296,10 +263,6 @@ await update.run({ body: { status } });
 - `timeoutMs` and `credentials` per call replace the ones in `mount`; `timeoutMs: 0` is no limit, as for
   a large download. The time covers the body too, except with `as: 'response'`, timed until its headers.
   A caller's own `signal` still aborts with its own reason.
-- `upload(url, body, { method, headers, onProgress, signal })` from `http/upload` sends a body over XHR
-  and reports `{ loaded, total }` as it goes. It puts by default. A path, or a url under `apiUrl`, is on
-  the api and carries the session, `onRequest` and `credentials`, and its answer is unwrapped; any other
-  url, such as a presigned one, gets only the headers given.
 
 ## States
 
@@ -468,19 +431,6 @@ request until the next session, `reload()`, or a component that mounts on it aft
 `clearData()` or `removeData()` while there is no session keeps it that way, so an app can forget its
 answers on sign-out without a request for each query on screen. One asked without a token asks again at once.
 
-## Testing
-
-```ts
-import { configure } from '@pollium/readable-react/app/config';
-
-beforeEach(() => configure({ name: 'condor', apiUrl: 'http://api.test' }));
-```
-
-Stub `fetch` with `vi.stubGlobal` and answer `{ data }` as the api does; `WebSocket` the same way for a
-gateway, with `onopen`, `onmessage`, `onclose`, `send`, `close` and `readyState`, and `XMLHttpRequest`
-for an upload. A binary frame arrives as an `ArrayBuffer` and is sent as a `Uint8Array`. A test renders a
-page or a hook with `@testing-library/react`.
-
 ## Things that will otherwise burn an hour
 
 - **A query that never loads has a path param with the wrong name.** A query waits while any `:param`
@@ -499,5 +449,3 @@ page or a hook with `@testing-library/react`.
 - **Nothing retries, polls or times out by itself.** A query retries and polls only when it says so,
   and a call times out only with `timeoutMs` in `mount` or on the call; an app that wants a retry on
   every query wraps `useQuery` once.
-- **On Node 25 a test that reads `localStorage` gets Node's.** `readableConfig` starts the test workers
-  with `--no-experimental-webstorage`; a web that writes its own Vite config needs the same.
