@@ -1,6 +1,7 @@
 import { ClassMetadata } from '../app/metadata';
 import { HttpMethod, Endpoint } from '@pollium/readable-contracts/routing';
 import { Paginated, RawResponse, RedirectResponse } from './responses';
+import { varyOn } from '../app/compression';
 import { takeBodyAsStream } from './stream-body';
 import { getParamResolvers } from './params';
 import { getMiddleware, getRateLimit } from './middleware';
@@ -89,12 +90,7 @@ const unsentOnFailure = (reply: FastifyReply, body: Readable, names: string[]) =
     });
 };
 
-// Vary adds to what CORS already varies on instead of replacing it.
-const varyOn = (reply: FastifyReply, value: string) => {
-    const vary = reply.getHeader('vary');
-    reply.header('vary', vary === undefined ? value : `${String(vary)}, ${value}`);
-};
-
+// Vary adds to what CORS and compression already vary on instead of replacing it.
 const sendRaw = (reply: FastifyReply, { body, contentType, headers }: RawResponse) => {
     const names = ['content-type'];
     for(const [name, value] of Object.entries(headers)){

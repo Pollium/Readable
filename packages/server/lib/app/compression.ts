@@ -1,7 +1,12 @@
 import compress from '@fastify/compress';
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, FastifyReply } from 'fastify';
 
 const COMPRESSIBLE = /^(application\/(json|xml|javascript)|text\/|image\/svg\+xml)/;
+
+export const varyOn = (reply: FastifyReply, value: string) => {
+    const vary = reply.getHeader('vary');
+    reply.header('vary', vary === undefined ? value : `${String(vary)}, ${value}`);
+};
 
 export const registerCompression = async (app: FastifyInstance) => {
     // The plugin would also encode streams, holding back their chunks and dropping their length, and every
