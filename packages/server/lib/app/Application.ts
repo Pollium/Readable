@@ -99,7 +99,7 @@ export default class Application{
             nameSpace: 'rl:',
             errorResponseBuilder: () => RateLimitError.TooManyRequests()
         });
-        registerCompression(this.#app);
+        await registerCompression(this.#app);
         if(this.#options.plugins) await this.#options.plugins(this.#app);
 
         const discovered = await this.#options.discover();

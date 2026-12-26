@@ -52,7 +52,7 @@ describe('Application response compression', () => {
 
         expect(res.headers['content-encoding']).toBe('gzip');
         expect(String(res.headers.vary)).toMatch(/Origin/);
-        expect(String(res.headers.vary)).toMatch(/Accept-Encoding/);
+        expect(String(res.headers.vary)).toMatch(/accept-encoding/i);
         expect(JSON.parse(gunzipSync(res.rawPayload).toString())).toEqual({ data: COURSES });
     });
 
